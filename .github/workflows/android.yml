@@ -2,6 +2,11 @@ name: Android Build
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach artifacts to (e.g. v2026.11.28)"
+        required: true
+        default: "v2026.11.28"
   push:
     branches: [main]
     paths:
@@ -14,7 +19,7 @@ on:
       - ".github/workflows/android.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-${{ github.ref }}
@@ -62,8 +67,21 @@ jobs:
           chmod +x gradlew
           ./gradlew :app:assembleStandardDebug -PyspAbi=arm64-v8a --no-daemon
 
+      - name: Prepare release asset
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk dist/ysp-live-android-arm64.apk
+
       - uses: actions/upload-artifact@v4
         with:
           name: ysp-live-android-arm64-debug
-          path: android/app/build/outputs/apk/standard/debug/app-standard-debug.apk
+          path: dist/ysp-live-android-arm64.apk
           if-no-files-found: error
+
+      - name: Attach to release
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: ${{ inputs.tag || github.ref_name }}
+          files: dist/ysp-live-android-arm64.apk
