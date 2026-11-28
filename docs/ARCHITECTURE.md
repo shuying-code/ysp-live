@@ -63,14 +63,14 @@ AuthWebViewBridge.load(pid)
   │  官方页面 + 官方播放器 JS/WASM
   │  XHR/fetch: /v1/player/get_live_info
   ▼
-auth_bridge.js 捕获 data.playurl，只回传 HLS URL 和公开元数据
+auth_bridge.js 捕获 data.playurl / data.backurl_list，只回传 HLS URL 和公开元数据
   │
   ▼
 Rust/Kotlin 校验：https + host + .m3u8 + 非空
   │
   ├─ 已验证原生频道 → libmpv JNI（Android）/ mpv（Windows）
   │    ├─ 取流后暂停 <video>/<audio> 并暂停 WebView
-  │    ├─ 失败：URL 过期/403/断网 → 重新加载官方页面鉴权
+  │    ├─ 失败：官方备线 → 低清晰度 → 重新加载官方页面鉴权
   │    └─ 已知码流异常 → 不再强行解码
   └─ 其他频道 → 官方 WebView 播放器兼容回退
 ```
@@ -97,6 +97,12 @@ Rust/Kotlin 校验：https + host + .m3u8 + 非空
 - TV：`TvMainActivity` 强制横屏，使用 `LEANBACK_LAUNCHER`；画面全屏，D-pad 确认键唤起频道列表，上下键选择频道，右键进入节目单，左键返回频道，确认键切台。
 - 手机：`PhoneMainActivity` 使用 `LAUNCHER`，原生画面用 `TextureView`，同样支持全屏和后台播放，但不申请 TV 的 HOME 入口。
 - 两个入口共享 `BaseLiveActivity`，避免播放、鉴权和自启逻辑分叉。
+- 手机仍以横屏全屏直播为主；布局不读死物理分辨率，而是读取当前窗口尺寸。`onConfigurationChanged`、根视图尺寸变化和 WindowInsets 变化都会触发重新测量，因此分屏、自由窗口、折叠展开、显示密度和字体缩放不需要重建 Activity。
+- 抽屉宽度以 dp 计算：手机窄窗口使用全屏抽屉，宽屏最多占 80% 且至少保留 200 dp 视频；频道列限制在 188–300 dp，节目单列占剩余空间。TV 面板最多 1100 dp/78%，保留至少 220 dp 视频，频道列为 224–340 dp。
+- 列表行高按系统字体缩放计算；频道名和节目单保持单行省略，避免大字体下被固定行高裁切。
+- 播放舞台先取当前窗口和挖孔后的可用矩形，再按视频源宽高比计算居中的最大内接 `videoWindow`。原生 `TextureView/SurfaceView` 和官方 WebView 播放器都约束在这个窗口内，源比例不符的屏幕区域留黑，不拉伸、不裁切。
+- libmpv 的 `width/height` 与 HTML5 `video.videoWidth/videoHeight` 都上报到 `BaseLiveActivity`；元数据未到时使用 16:9，收到真实比例后立即重算。窗口尺寸变化会调用 libmpv 的 `android-surface-size`，折叠或分屏时不需要重新起播。
+- 挖孔安全区约束播放窗口、抽屉和加载提示，但不会给整页加 padding，因此资源比例与屏幕一致时仍可铺满可用区域。
 - 当前 UI 使用 Android View 而不是 Compose，减少依赖和首版构建风险；后续可以在不改变 Rust/桥协议的情况下替换为 Compose for TV。
 
 ## 7. 进程与生命周期
@@ -116,6 +122,11 @@ MainActivity ──bind──► PlaybackService (foreground, mediaPlayback)
 - 服务在前台运行时持有 libmpv core；当前使用普通媒体通知，未接入 MediaSession。
 - Activity 重新进入时，如果服务正在播放同一个 `pid`，直接复用；否则重新鉴权。
 - WebView 出错、播放器 403/5xx 或 URL 过期时，重新加载官方页面，让官方播放器重新生成 URL。
+- 同一份官方 `get_live_info` 响应中的 `backurl_list` 会在内存中保留为主线路之外的官方 CDN 备线，最多 4 条；切换日志只记录主机名。
+- 兼容播放器主线路持续 8 秒无媒体时间推进、明确报错或音画异常时，先尝试跳到直播沿，再切换官方备线，之后才降清晰度/重新鉴权；单次 `buffering` 事件不触发重连。
+- 备线激活时原页面 `<video>/<audio>` 全部暂停静音，只保留一个非静音备线 `<video>`；`playing/buffering` 消息标记 `backup`，避免状态回跳和双音轨。
+- 原生 libmpv 以媒体时间连续 6 秒不推进作为卡顿，以 `avsync` 绝对值持续 3 秒超过 1.5 秒作为音画异常；恢复动作采用跳到直播沿、重新加载、备线和低清晰度的顺序。
+- 央视网页 `tv.cctv.com/.../m/` 兜底需要 Widevine，Android WebView 实测返回 `Unsupported keySystem or supported configuration`；Android/iOS 均默认关闭该兜底，避免把无画面的网页当作备线。
 
 ## 8. 频道目录
 

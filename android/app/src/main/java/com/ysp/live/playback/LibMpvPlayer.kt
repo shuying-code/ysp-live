@@ -10,6 +10,15 @@ import io.github.yuroyami.libmpvkt.jni.MpvNative
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
+data class PlaybackHealth(
+    val mediaTimeSeconds: Double,
+    val avSyncSeconds: Double?,
+    val pausedForCache: Boolean,
+    val paused: Boolean,
+    val idle: Boolean,
+    val loaded: Boolean,
+)
+
 /**
  * Small app-owned wrapper around the libmpv client API.
  *
@@ -25,6 +34,8 @@ class LibMpvPlayer(
         fun onStatus(text: String)
         fun onEnded()
         fun onError(text: String)
+        fun onVideoSize(width: Int, height: Int) = Unit
+        fun onHealth(health: PlaybackHealth) = Unit
     }
 
     private val appContext = context.applicationContext
@@ -47,6 +58,8 @@ class LibMpvPlayer(
     private var eventThread: Thread? = null
     private var lastStatus = ""
     private var lastInspectAt = 0L
+    private var lastVideoWidth = 0
+    private var lastVideoHeight = 0
     private var wasPausedForCache = false
     private var suppressEndEventUntil = 0L
 
@@ -71,13 +84,15 @@ class LibMpvPlayer(
             setOption("opengl-es", "yes")
             setOption("hwdec", "auto-safe")
             setOption("cache", "yes")
-            setOption("cache-secs", "5")
+            setOption("cache-secs", "6")
             setOption("cache-pause", "yes")
-            setOption("cache-pause-wait", "1")
-            setOption("demuxer-readahead-secs", "2")
+            setOption("cache-pause-wait", "1.2")
+            setOption("demuxer-readahead-secs", "3")
             setOption("demuxer-max-bytes", "64MiB")
             setOption("demuxer-max-back-bytes", "16MiB")
             setOption("network-timeout", "20")
+            setOption("video-sync", "audio")
+            setOption("audio-pitch-correction", "yes")
             setOption("user-agent", USER_AGENT)
             setOption("http-header-fields", "Referer: https://yangshipin.cn/")
 
@@ -135,7 +150,10 @@ class LibMpvPlayer(
 
     fun resizeSurface(width: Int, height: Int) {
         synchronized(lock) {
-            resizeSurfaceLocked(width, height)
+            val result = resizeSurfaceLocked(width, height)
+            if (result >= 0) {
+                Log.i(TAG, "调整 Surface: ${surfaceSize(width, height)}")
+            }
         }
     }
 
@@ -152,6 +170,8 @@ class LibMpvPlayer(
         }
         currentTitle = title
         wasPausedForCache = false
+        lastVideoWidth = 0
+        lastVideoHeight = 0
         val result = synchronized(lock) {
             if (loaded) {
                 suppressEndEventUntil = SystemClock.elapsedRealtime() + 1_500
@@ -187,6 +207,24 @@ class LibMpvPlayer(
                 MpvNative.setPropertyString(handle, "pause", "no")
             }
         }
+    }
+
+    fun seekToLiveEdge(): Boolean {
+        val result = synchronized(lock) {
+            if (handle == 0L || !loaded) return false
+            val seekResult = MpvNative.command(
+                handle,
+                arrayOf("seek", "100", "absolute-percent"),
+            )
+            if (seekResult >= 0) {
+                MpvNative.setPropertyString(handle, "pause", "no")
+            }
+            seekResult
+        }
+        if (result < 0) return false
+        reportStatus("正在恢复直播 · $currentTitle")
+        Log.i(TAG, "已跳转到直播沿")
+        return true
     }
 
     fun stop() {
@@ -250,6 +288,7 @@ class LibMpvPlayer(
                     }
                 }
                 8 -> {
+                    reportVideoSize()
                     reportStatus("正在播放 · $currentTitle")
                     logState("file-loaded")
                 }
@@ -265,15 +304,14 @@ class LibMpvPlayer(
 
     private fun inspectState() {
         if (handle == 0L || closing) return
+        reportVideoSize()
         val pausedForCache = property("paused-for-cache") == "yes"
         if (pausedForCache) {
             if (!wasPausedForCache) {
                 reportStatus("缓冲中 · $currentTitle")
             }
             wasPausedForCache = true
-            return
-        }
-        if (wasPausedForCache) {
+        } else if (wasPausedForCache) {
             wasPausedForCache = false
             if (loaded) {
                 reportStatus("正在播放 · $currentTitle")
@@ -285,10 +323,31 @@ class LibMpvPlayer(
             loaded = false
             reportStatus("播放结束 · $currentTitle")
         }
+        if (loaded && idle != "yes") {
+            val health = PlaybackHealth(
+                mediaTimeSeconds = property("time-pos")?.toDoubleOrNull() ?: -1.0,
+                avSyncSeconds = property("avsync")?.toDoubleOrNull(),
+                pausedForCache = pausedForCache,
+                paused = property("pause") == "yes",
+                idle = false,
+                loaded = true,
+            )
+            mainHandler.post { listener.onHealth(health) }
+        }
     }
 
     private fun property(name: String): String? =
         runCatching { MpvNative.getPropertyString(handle, name) }.getOrNull()
+
+    private fun reportVideoSize() {
+        val width = property("width")?.toIntOrNull() ?: return
+        val height = property("height")?.toIntOrNull() ?: return
+        if (width <= 0 || height <= 0) return
+        if (width == lastVideoWidth && height == lastVideoHeight) return
+        lastVideoWidth = width
+        lastVideoHeight = height
+        mainHandler.post { listener.onVideoSize(width, height) }
+    }
 
     private fun setOption(name: String, value: String) {
         val result = MpvNative.setOptionString(handle, name, value)
@@ -338,6 +397,10 @@ class LibMpvPlayer(
             "estimated-vf-fps",
             "idle-active",
             "paused-for-cache",
+            "pause",
+            "time-pos",
+            "avsync",
+            "video-sync",
         )
         val state = fields.joinToString(" ") { name ->
             "$name=${property(name) ?: "<unavailable>"}"

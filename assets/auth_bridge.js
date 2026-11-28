@@ -184,13 +184,6 @@
 
   function startVideoHeartbeat() {
     if (heartbeatTimer) return;
-    if (
-      !window.webkit ||
-      !window.webkit.messageHandlers ||
-      !window.webkit.messageHandlers.yspBridge
-    ) {
-      return;
-    }
     heartbeatTimer = window.setInterval(function () {
       if (nativeOwnsStream) {
         silenceOfficialPlayback();

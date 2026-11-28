@@ -3,11 +3,12 @@ use std::fmt;
 
 use crate::error::CoreError;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ChannelKind {
     Cctv,
     Satellite,
+    #[default]
     Other,
 }
 
@@ -18,12 +19,6 @@ impl ChannelKind {
             Self::Satellite => "卫视",
             Self::Other => "其他",
         }
-    }
-}
-
-impl Default for ChannelKind {
-    fn default() -> Self {
-        Self::Other
     }
 }
 

@@ -37,6 +37,7 @@ pub fn info(message: &str) {
         .unwrap_or_default()
         .as_secs();
     let line = format!("[{elapsed}] {message}");
+    #[cfg(debug_assertions)]
     eprintln!("{line}");
 
     if let Some(file) = LOG_FILE.get() {
@@ -49,4 +50,8 @@ pub fn info(message: &str) {
 
 pub fn error(message: &str) {
     info(&format!("ERROR {message}"));
+}
+
+pub fn warn(message: &str) {
+    info(&format!("WARN {message}"));
 }

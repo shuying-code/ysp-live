@@ -23,6 +23,7 @@ object CctvLiveFallback {
         "CCTV14" to "cctvchild",
         "CCTV15" to "cctv15",
         "CCTV16-HD" to "cctv16",
+        "CCTV16(4K)" to "cctv16",
         "CCTV17" to "cctv17",
     )
 

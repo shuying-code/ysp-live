@@ -2,6 +2,7 @@ package com.ysp.live.auth
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.pm.ApplicationInfo
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.util.Log
@@ -17,14 +18,38 @@ import android.widget.FrameLayout
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.ysp.live.NativeCore
+import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.net.URI
+
+data class AuthQuality(
+    val fn: String,
+    val label: String,
+    val score: Int,
+)
 
 data class AuthStream(
     val url: String,
     val definition: String?,
     val livePid: String?,
-    val formatCount: Int,
+    val qualities: List<AuthQuality>,
+    val backupUrls: List<String> = emptyList(),
+) {
+    val qualityLabel: String
+        get() = qualities.firstOrNull { it.fn == definition }?.label
+            ?: definition.orEmpty()
+}
+
+data class OfficialPlaybackState(
+    val videoId: String?,
+    val paused: Boolean,
+    val readyState: Int,
+    val currentTime: Double,
+    val videoWidth: Int,
+    val videoHeight: Int,
+    val errorCode: Int,
+    val errorMessage: String?,
 )
 
 class AuthWebViewBridge(
@@ -32,6 +57,8 @@ class AuthWebViewBridge(
     private val container: ViewGroup,
     private val onStream: (AuthStream) -> Unit,
     private val onStatus: (String) -> Unit,
+    private val onPlaybackError: (String) -> Unit = {},
+    private val onVideoSize: (Int, Int) -> Unit = { _, _ -> },
 ) {
     private enum class PageSource {
         NONE,
@@ -53,9 +80,13 @@ class AuthWebViewBridge(
     private var loadGeneration = 0L
     private var awaitingChannelStream = false
     private var resumeRunnable: Runnable? = null
-    private val webView = WebView(activity)
+    private lateinit var webView: WebView
 
     init {
+        if ((activity.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
+        }
+        webView = WebView(activity)
         webView.setBackgroundColor(Color.TRANSPARENT)
         webView.alpha = 0.01f
         webView.visibility = View.INVISIBLE
@@ -211,6 +242,99 @@ class AuthWebViewBridge(
         }
     }
 
+    /**
+     * Ask the official player to fetch another definition. This is used both
+     * for the initial "highest quality" selection and for playback fallbacks.
+     */
+    fun requestQuality(definition: String, callback: (Boolean) -> Unit = {}) {
+        if (pageSource != PageSource.YSP || definition.isBlank()) {
+            callback(false)
+            return
+        }
+        awaitingChannelStream = true
+        val quoted = JSONObject.quote(definition)
+        webView.onResume()
+        webView.evaluateJavascript(
+            "(function(){try{return !!(window.__yspApplyLiveQuality&&" +
+                "window.__yspApplyLiveQuality($quoted));}catch(e){return false;}})()",
+        ) { result ->
+            val accepted = result == "true"
+            if (!accepted) awaitingChannelStream = false
+            callback(accepted)
+        }
+    }
+
+    fun requestOfficialState(callback: (OfficialPlaybackState?) -> Unit) {
+        if (pageSource == PageSource.NONE) {
+            callback(null)
+            return
+        }
+        val generation = loadGeneration
+        webView.evaluateJavascript(
+            "(function(){try{return window.__yspGetOfficialState?" +
+                "window.__yspGetOfficialState():\"\";}catch(e){return \"\";}})()",
+        ) { result ->
+            if (generation != loadGeneration) {
+                callback(null)
+                return@evaluateJavascript
+            }
+            val raw = runCatching {
+                (JSONTokener(result).nextValue() as? String).orEmpty()
+            }.getOrDefault("")
+            if (raw.isBlank()) {
+                callback(null)
+                return@evaluateJavascript
+            }
+            val state = runCatching { JSONObject(raw) }.getOrNull()
+            if (state == null) {
+                callback(null)
+                return@evaluateJavascript
+            }
+            val error = state.optJSONObject("error")
+            callback(
+                OfficialPlaybackState(
+                    videoId = state.optString("videoId").takeIf { it.isNotBlank() },
+                    paused = state.optBoolean("paused", true),
+                    readyState = state.optInt("readyState"),
+                    currentTime = state.optDouble("currentTime", 0.0),
+                    videoWidth = state.optInt("videoWidth"),
+                    videoHeight = state.optInt("videoHeight"),
+                    errorCode = error?.optInt("code") ?: 0,
+                    errorMessage = error?.optString("message")?.takeIf { it.isNotBlank() },
+                )
+            )
+        }
+    }
+
+    fun recoverOfficialVideo() {
+        if (pageSource == PageSource.NONE) return
+        webView.evaluateJavascript(
+            "(function(){try{window.__yspSetNativeMode&&" +
+                "window.__yspSetNativeMode(false);return !!(window.__yspRecoverOfficialVideo&&" +
+                "window.__yspRecoverOfficialVideo());}catch(e){return false;}})()",
+            null,
+        )
+    }
+
+    fun playBackup(url: String, callback: (Boolean) -> Unit = {}) {
+        if (pageSource != PageSource.YSP || !isAllowedStreamUrl(url)) {
+            callback(false)
+            return
+        }
+        val generation = loadGeneration
+        val quoted = JSONObject.quote(url)
+        webView.evaluateJavascript(
+            "(function(){try{return !!(window.__yspPlayBackupUrl&&" +
+                "window.__yspPlayBackupUrl($quoted));}catch(e){return false;}})()",
+        ) { result ->
+            if (generation != loadGeneration) {
+                callback(false)
+            } else {
+                callback(result == "true")
+            }
+        }
+    }
+
     fun reload() {
         loadGeneration += 1
         awaitingChannelStream = true
@@ -260,6 +384,13 @@ class AuthWebViewBridge(
     private fun handleMessage(payload: String) {
         val objectValue = runCatching { JSONObject(payload) }.getOrNull() ?: return
         when (objectValue.optString("type")) {
+            "video_size" -> {
+                val width = objectValue.optInt("width")
+                val height = objectValue.optInt("height")
+                if (width in 16..16384 && height in 16..16384) {
+                    onVideoSize(width, height)
+                }
+            }
             "live_info" -> {
                 if (pageSource != PageSource.YSP) return
                 val url = objectValue.optString("playurl")
@@ -277,6 +408,21 @@ class AuthWebViewBridge(
                     return
                 }
                 val formats = objectValue.optJSONArray("formats")
+                val qualities = rankQualities(formats)
+                val backupUrls = objectValue
+                    .optJSONArray("backupurls")
+                    ?.let { values ->
+                        buildList {
+                            for (index in 0 until values.length()) {
+                                val candidate = values.optString(index).trim()
+                                if (candidate.isEmpty() || candidate == url) continue
+                                if (!isAllowedStreamUrl(candidate)) continue
+                                if (candidate !in this) add(candidate)
+                                if (size >= MAX_BACKUP_URLS) break
+                            }
+                        }
+                    }
+                    .orEmpty()
                 awaitingChannelStream = false
                 if (!officialPlayerMode) {
                     pauseOfficialVideo()
@@ -289,7 +435,8 @@ class AuthWebViewBridge(
                         url = url,
                         definition = objectValue.optString("defn").ifBlank { null },
                         livePid = livePid,
-                        formatCount = formats?.length() ?: 0,
+                        qualities = qualities,
+                        backupUrls = backupUrls,
                     )
                 )
             }
@@ -300,8 +447,11 @@ class AuthWebViewBridge(
             }
             "playing" -> {
                 if (officialPlayerMode && !awaitingChannelStream) {
+                    val backup = objectValue.optBoolean("backup")
                     onStatus(
-                        if (pageSource == PageSource.CCTV) {
+                        if (backup) {
+                            "正在播放 · 备用线路"
+                        } else if (pageSource == PageSource.CCTV) {
                             "正在播放 · 央视备选"
                         } else {
                             "正在播放 · 官方播放器"
@@ -311,13 +461,22 @@ class AuthWebViewBridge(
             }
             "buffering" -> {
                 if (officialPlayerMode && !awaitingChannelStream) {
+                    val backup = objectValue.optBoolean("backup")
                     onStatus(
-                        if (pageSource == PageSource.CCTV) {
+                        if (backup) {
+                            "备用线路缓冲中"
+                        } else if (pageSource == PageSource.CCTV) {
                             "央视备选缓冲中"
                         } else {
                             "官方播放器缓冲中"
                         }
                     )
+                }
+            }
+            "playback_error" -> {
+                val message = objectValue.optString("message").take(120)
+                if (officialPlayerMode && !awaitingChannelStream) {
+                    onPlaybackError(message.ifBlank { "官方播放器播放失败" })
                 }
             }
             "error" -> {
@@ -422,6 +581,7 @@ class AuthWebViewBridge(
     companion object {
         private const val TAG = "YspLive"
         private const val CCTV_RESUME_RETRIES = 14
+        private const val MAX_BACKUP_URLS = 4
         private const val YSP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
@@ -431,5 +591,79 @@ class AuthWebViewBridge(
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
                 "Chrome/131.0.0.0 Mobile Safari/537.36"
     }
+}
+
+private data class RankedQuality(
+    val ordinal: Int,
+    val quality: AuthQuality,
+)
+
+private fun rankQualities(formats: JSONArray?): List<AuthQuality> {
+    if (formats == null || formats.length() == 0) return emptyList()
+    val entries = ArrayList<RankedQuality>(formats.length())
+    for (index in 0 until formats.length()) {
+        val item = formats.optJSONObject(index) ?: continue
+        val fn = item.optString("fn").trim()
+        if (fn.isEmpty() || fn.equals("audio", ignoreCase = true)) continue
+        val fnName = item.optString("fnname").trim()
+        val defnName = item.optString("defnname").trim()
+        val defnRate = item.optString("defnrate").trim()
+        if (
+            fnName.contains("audio", ignoreCase = true) ||
+            defnName.contains("audio", ignoreCase = true)
+        ) {
+            continue
+        }
+        val label = fnName.ifBlank { defnName.ifBlank { defnRate.ifBlank { fn } } }
+        val score = maxOf(
+            qualityScore(fn),
+            qualityScore(fnName),
+            qualityScore(defnName),
+            qualityScore(defnRate),
+        )
+        entries += RankedQuality(index, AuthQuality(fn, label, score))
+    }
+    entries.sortWith { left, right ->
+        val byScore = right.quality.score.compareTo(left.quality.score)
+        if (byScore != 0) byScore else right.ordinal.compareTo(left.ordinal)
+    }
+    return entries.map { it.quality }.distinctBy { it.fn }
+}
+
+private fun qualityScore(raw: String): Int {
+    if (raw.isBlank()) return 0
+    val lower = raw.lowercase()
+    var best = when {
+        lower.contains("8k") -> 4320
+        lower.contains("4k") || lower.contains("2160") -> 2160
+        lower.contains("2k") || lower.contains("1440") -> 1440
+        else -> 0
+    }
+    for (match in Regex("""\d{1,4}""").findAll(lower)) {
+        val value = match.value.toIntOrNull() ?: continue
+        if (value in 240..4320) best = maxOf(best, value)
+    }
+    if (best == 0) {
+        best = when {
+            lower.contains("蓝光") -> 1080
+            lower.contains("超清") -> 720
+            lower.contains("高清") -> 480
+            lower.contains("标清") -> 360
+            else -> 0
+        }
+    }
+    if (best == 0) {
+        best = when (lower.trim()) {
+            "uhd8", "8k" -> 4320
+            "uhd", "4k" -> 2160
+            "qhd", "2k" -> 1440
+            "fhd" -> 1080
+            "shd" -> 720
+            "hd" -> 540
+            "sd" -> 360
+            else -> 0
+        }
+    }
+    return best
 }
 
