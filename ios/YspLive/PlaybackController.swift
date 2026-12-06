@@ -313,7 +313,7 @@ final class PlaybackController: NSObject, ObservableObject {
             WKUserScript(
                 source: compatibilityShim,
                 injectionTime: .atDocumentStart,
-                forMainFrameOnly: false
+                forMainFrameOnly: true
             )
         )
 
@@ -323,13 +323,14 @@ final class PlaybackController: NSObject, ObservableObject {
                 WKUserScript(
                     source: script,
                     injectionTime: .atDocumentStart,
-                    forMainFrameOnly: false
+                    forMainFrameOnly: true
                 )
             )
         }
     }
 
     private func handleBridgeMessage(_ raw: String) {
+        guard raw.utf8.count <= 256 * 1024 else { return }
         guard
             let data = raw.data(using: .utf8),
             let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -350,6 +351,9 @@ final class PlaybackController: NSObject, ObservableObject {
                 let rawURL = object["playurl"] as? String,
                 let url = URL(string: rawURL),
                 url.scheme?.lowercased() == "https",
+                url.user == nil,
+                url.password == nil,
+                url.host?.isEmpty == false,
                 url.path.lowercased().hasSuffix(".m3u8")
             else {
                 failPlayback(
@@ -546,11 +550,13 @@ final class PlaybackController: NSObject, ObservableObject {
         }
         var seen = Set([primary.absoluteString])
         var result: [URL] = []
-        for value in values {
+        for value in values.prefix(16) {
             guard result.count < 4 else { break }
             guard
                 let url = URL(string: value),
                 url.scheme?.lowercased() == "https",
+                url.user == nil,
+                url.password == nil,
                 !url.path.isEmpty,
                 url.path.lowercased().hasSuffix(".m3u8"),
                 url.host?.isEmpty == false
@@ -1700,7 +1706,13 @@ extension PlaybackController: WKScriptMessageHandler {
         _ userContentController: WKUserContentController,
         didReceive message: WKScriptMessage
     ) {
-        guard message.name == Self.bridgeName, let body = message.body as? String else {
+        guard
+            message.name == Self.bridgeName,
+            message.frameInfo.isMainFrame,
+            let sourceURL = message.frameInfo.request.url,
+            Self.isAllowed(sourceURL),
+            let body = message.body as? String
+        else {
             return
         }
         handleBridgeMessage(body)
@@ -1727,6 +1739,12 @@ extension PlaybackController: WKNavigationDelegate {
     ) {
         guard let url = navigationAction.request.url else {
             decisionHandler(.cancel)
+            return
+        }
+        if navigationAction.targetFrame?.isMainFrame == false {
+            let scheme = url.scheme?.lowercased()
+            let safeScheme = scheme == "https" || scheme == "about" || scheme == "blob"
+            decisionHandler(safeScheme ? .allow : .cancel)
             return
         }
         decisionHandler(Self.isAllowed(url) ? .allow : .cancel)
@@ -1763,7 +1781,11 @@ extension PlaybackController: WKNavigationDelegate {
     }
 
     private static func isAllowed(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" else {
+        guard
+            url.scheme?.lowercased() == "https",
+            url.user == nil,
+            url.password == nil
+        else {
             return false
         }
         let host = (url.host ?? "").lowercased()

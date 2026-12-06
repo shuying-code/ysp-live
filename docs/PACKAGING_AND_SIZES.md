@@ -44,7 +44,7 @@
 
 - `arm64-v8a`：现代 Android TV、手机主目标，当前推荐发布 ABI；
 - `x86_64`：主要用于模拟器，当前仓库也包含原生库；
-- `armeabi-v7a`：老电视/盒子可能使用，但当前工程未打入该 ABI；需要时单独下载/验证预编译库，不能只改 `abiFilters` 就假设可运行；
+- `armeabi-v7a`：面向仅支持 32 位 ARM 的老电视/盒子；CI 会单独下载并校验预编译库，再构建 32 位 APK，不能只改 `abiFilters` 就假设可运行；
 - 使用 `-PyspAbi=arm64-v8a` 只构建单 ABI，避免 universal APK；
 - 商店发布优先 AAB，侧载才提供按 ABI 命名的 APK。
 

@@ -19,7 +19,7 @@ on:
       - ".github/workflows/android.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: android-${{ github.ref }}
@@ -27,9 +27,21 @@ concurrency:
 
 jobs:
   apk:
-    name: Build arm64 debug APK
+    name: Build ${{ matrix.abi }} debug APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            rust_target: aarch64-linux-android
+            asset: ysp-live-android-arm64.apk
+            artifact: arm64
+          - abi: armeabi-v7a
+            rust_target: armv7-linux-androideabi
+            asset: ysp-live-android-armv7.apk
+            artifact: armv7
     steps:
       - uses: actions/checkout@v4
 
@@ -40,7 +52,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: ${{ matrix.rust_target }}
 
       - name: Install Android SDK and NDK
         shell: bash
@@ -56,32 +68,45 @@ jobs:
           echo "ANDROID_NDK_HOME=$SDK/ndk/26.1.10909125" >> "$GITHUB_ENV"
 
       - name: Download verified native libraries
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/fetch-android-natives.ps1 -Abi arm64-v8a
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/fetch-android-natives.ps1 -Abi ${{ matrix.abi }}
 
       - name: Build Rust JNI
-        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-android-rust.ps1 -Abi arm64-v8a
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-android-rust.ps1 -Abi ${{ matrix.abi }}
 
       - name: Build APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleStandardDebug -PyspAbi=arm64-v8a --no-daemon
+          ./gradlew :app:assembleStandardDebug -PyspAbi=${{ matrix.abi }} --no-daemon
 
       - name: Prepare release asset
         run: |
           mkdir -p dist
-          cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk dist/ysp-live-android-arm64.apk
+          cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk dist/${{ matrix.asset }}
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ysp-live-android-arm64-debug
-          path: dist/ysp-live-android-arm64.apk
+          name: ysp-live-android-${{ matrix.artifact }}-debug
+          path: dist/${{ matrix.asset }}
           if-no-files-found: error
 
+  release:
+    name: Attach Android APKs to release
+    needs: apk
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: ysp-live-android-*-debug
+          merge-multiple: true
+
       - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           name: ${{ inputs.tag || github.ref_name }}
-          files: dist/ysp-live-android-arm64.apk
+          files: dist/*.apk

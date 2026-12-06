@@ -1,5 +1,6 @@
 package com.ysp.live.playback
 
+import android.app.ActivityManager
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
@@ -71,6 +72,10 @@ class LibMpvPlayer(
             handle = MpvNative.create()
             check(handle != 0L) { "mpv_create 返回空句柄" }
 
+            val activityManager = appContext.getSystemService(ActivityManager::class.java)
+            val lowRam = activityManager?.isLowRamDevice == true ||
+                (activityManager?.memoryClass ?: 256) <= 192
+
             setOption("osc", "no")
             setOption("input-default-bindings", "no")
             setOption("config", "no")
@@ -84,12 +89,12 @@ class LibMpvPlayer(
             setOption("opengl-es", "yes")
             setOption("hwdec", "auto-safe")
             setOption("cache", "yes")
-            setOption("cache-secs", "6")
+            setOption("cache-secs", if (lowRam) "3" else "6")
             setOption("cache-pause", "yes")
-            setOption("cache-pause-wait", "1.2")
-            setOption("demuxer-readahead-secs", "3")
-            setOption("demuxer-max-bytes", "64MiB")
-            setOption("demuxer-max-back-bytes", "16MiB")
+            setOption("cache-pause-wait", if (lowRam) "1.6" else "1.2")
+            setOption("demuxer-readahead-secs", if (lowRam) "2" else "3")
+            setOption("demuxer-max-bytes", if (lowRam) "24MiB" else "64MiB")
+            setOption("demuxer-max-back-bytes", if (lowRam) "6MiB" else "16MiB")
             setOption("network-timeout", "20")
             setOption("video-sync", "audio")
             setOption("audio-pitch-correction", "yes")

@@ -22,6 +22,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.URI
+import java.util.UUID
 
 data class AuthQuality(
     val fn: String,
@@ -66,10 +67,15 @@ class AuthWebViewBridge(
         CCTV,
     }
 
+    private val bridgeToken: String =
+        UUID.randomUUID().toString() + UUID.randomUUID().toString()
+
     private val script: String = activity.assets
         .open("auth_bridge.js")
         .bufferedReader()
         .use { it.readText() }
+
+    private val injectedScript: String = buildInjectedScript()
 
     private var documentStartSupported = false
     private var officialPlayerMode = false
@@ -100,7 +106,7 @@ class AuthWebViewBridge(
 
         documentStartSupported = runCatching {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                WebViewCompat.addDocumentStartJavaScript(webView, script, setOf("*"))
+                WebViewCompat.addDocumentStartJavaScript(webView, injectedScript, setOf("*"))
                 true
             } else {
                 false
@@ -109,8 +115,12 @@ class AuthWebViewBridge(
 
         webView.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                if (!documentStartSupported) {
-                    view?.evaluateJavascript(script, null)
+                if (
+                    !documentStartSupported &&
+                    url != null &&
+                    isAllowedPage(url)
+                ) {
+                    view?.evaluateJavascript(injectedScript, null)
                 }
             }
 
@@ -148,6 +158,16 @@ class AuthWebViewBridge(
                 request: WebResourceRequest?,
             ): Boolean {
                 val target = request?.url?.toString() ?: return true
+                if (request?.isForMainFrame == false) {
+                    val scheme = request.url.scheme?.lowercase()
+                    return scheme != "https" && scheme != "about" && scheme != "blob"
+                }
+                return !isAllowedPage(target)
+            }
+
+            @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
+            override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                val target = url ?: return true
                 return !isAllowedPage(target)
             }
 
@@ -206,6 +226,10 @@ class AuthWebViewBridge(
     }
 
     fun loadCctvFallback(pid: String, url: String) {
+        if (!isAllowedPage(url)) {
+            onStatus("央视备选线路地址无效")
+            return
+        }
         ++loadGeneration
         currentPid = pid
         pageSource = PageSource.CCTV
@@ -381,8 +405,29 @@ class AuthWebViewBridge(
         }
     }
 
+    private fun buildInjectedScript(): String {
+        val quotedToken = JSONObject.quote(bridgeToken)
+        return (
+            "(function(){try{if(window.top===window){" +
+                "window.__yspBridgeSessionToken=$quotedToken;}}catch(e){}})();\n" +
+                script
+            )
+    }
+
     private fun handleMessage(payload: String) {
+        if (payload.length > MAX_BRIDGE_MESSAGE_CHARS) {
+            Log.w(TAG, "忽略过大的鉴权桥消息")
+            return
+        }
         val objectValue = runCatching { JSONObject(payload) }.getOrNull() ?: return
+        if (
+            objectValue.optString(BRIDGE_TOKEN_FIELD) != bridgeToken ||
+            !isAllowedPage(webView.url.orEmpty())
+        ) {
+            Log.w(TAG, "忽略来源或会话令牌无效的鉴权桥消息")
+            return
+        }
+        objectValue.remove(BRIDGE_TOKEN_FIELD)
         when (objectValue.optString("type")) {
             "video_size" -> {
                 val width = objectValue.optInt("width")
@@ -401,6 +446,13 @@ class AuthWebViewBridge(
                 val livePid = objectValue.optString("livepid").ifBlank { null }
                 if (
                     livePid != null &&
+                    livePid.length > MAX_PID_LENGTH
+                ) {
+                    Log.w(TAG, "忽略长度异常的频道 PID")
+                    return
+                }
+                if (
+                    livePid != null &&
                     !currentPid.isNullOrBlank() &&
                     livePid != currentPid
                 ) {
@@ -413,7 +465,7 @@ class AuthWebViewBridge(
                     .optJSONArray("backupurls")
                     ?.let { values ->
                         buildList {
-                            for (index in 0 until values.length()) {
+                            for (index in 0 until minOf(values.length(), MAX_BACKUP_CANDIDATES)) {
                                 val candidate = values.optString(index).trim()
                                 if (candidate.isEmpty() || candidate == url) continue
                                 if (!isAllowedStreamUrl(candidate)) continue
@@ -433,7 +485,10 @@ class AuthWebViewBridge(
                 onStream(
                     AuthStream(
                         url = url,
-                        definition = objectValue.optString("defn").ifBlank { null },
+                        definition = objectValue
+                            .optString("defn")
+                            .take(MAX_DEFINITION_LENGTH)
+                            .ifBlank { null },
                         livePid = livePid,
                         qualities = qualities,
                         backupUrls = backupUrls,
@@ -480,7 +535,7 @@ class AuthWebViewBridge(
                 }
             }
             "error" -> {
-                val message = objectValue.optString("message").take(120)
+                val message = redactUrls(objectValue.optString("message").take(120))
                 if (pageSource == PageSource.CCTV) {
                     Log.w(TAG, "忽略央视备选页脚本错误：$message")
                 } else if (awaitingChannelStream) {
@@ -497,8 +552,9 @@ class AuthWebViewBridge(
         webView.evaluateJavascript(
             "window.__yspPauseOfficialVideo&&window.__yspPauseOfficialVideo();" +
                 "window.__yspSetNativeMode&&window.__yspSetNativeMode($nativeMode);" +
-                "document.querySelectorAll('video,audio').forEach(function(v){" +
-                "try{v.autoplay=false;v.muted=true;v.pause();}catch(e){}});",
+                "(function(){var media=document.querySelectorAll('video,audio');" +
+                "for(var i=0;i<media.length;i++){try{var v=media[i];" +
+                "v.autoplay=false;v.muted=true;v.pause();}catch(e){}}})();",
             null,
         )
     }
@@ -531,8 +587,10 @@ class AuthWebViewBridge(
     }
 
     private fun isAllowedPage(raw: String): Boolean = runCatching {
+        if (raw.length > MAX_URL_LENGTH) return false
         val uri = URI(raw)
         if (!uri.scheme.equals("https", ignoreCase = true)) return false
+        if (uri.rawUserInfo != null) return false
         val host = uri.host?.lowercase() ?: return false
         host == "yangshipin.cn" ||
             host.endsWith(".yangshipin.cn") ||
@@ -545,10 +603,11 @@ class AuthWebViewBridge(
     }.getOrDefault(false)
 
     private fun isAllowedStreamUrl(raw: String): Boolean {
-        if (raw.isBlank()) return false
+        if (raw.isBlank() || raw.length > MAX_URL_LENGTH) return false
         val structural = runCatching {
             val uri = URI(raw)
             uri.scheme.equals("https", ignoreCase = true) &&
+                uri.rawUserInfo == null &&
                 !uri.host.isNullOrBlank() &&
                 uri.path.orEmpty().lowercase().endsWith(".m3u8")
         }.getOrDefault(false)
@@ -570,6 +629,7 @@ class AuthWebViewBridge(
 
         @JavascriptInterface
         fun postMessage(payload: String) {
+            if (payload.length > MAX_BRIDGE_MESSAGE_CHARS) return
             activity.runOnUiThread {
                 runCatching { handleMessage(payload) }.onFailure {
                     onStatus("鉴权消息解析失败")
@@ -582,6 +642,12 @@ class AuthWebViewBridge(
         private const val TAG = "YspLive"
         private const val CCTV_RESUME_RETRIES = 14
         private const val MAX_BACKUP_URLS = 4
+        private const val MAX_BACKUP_CANDIDATES = 16
+        private const val MAX_BRIDGE_MESSAGE_CHARS = 128 * 1024
+        private const val MAX_DEFINITION_LENGTH = 64
+        private const val MAX_PID_LENGTH = 128
+        private const val MAX_URL_LENGTH = 8192
+        private const val BRIDGE_TOKEN_FIELD = "__yspBridgeToken"
         private const val YSP_USER_AGENT =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
                 "AppleWebKit/537.36 (KHTML, like Gecko) " +
@@ -598,10 +664,18 @@ private data class RankedQuality(
     val quality: AuthQuality,
 )
 
+private const val MAX_FORMATS = 64
+
+private val URL_REDACT = Regex("""(?i)https?://\S+""")
+
+private fun redactUrls(message: String): String =
+    if (URL_REDACT.containsMatchIn(message)) URL_REDACT.replace(message, "[url]") else message
+
 private fun rankQualities(formats: JSONArray?): List<AuthQuality> {
     if (formats == null || formats.length() == 0) return emptyList()
-    val entries = ArrayList<RankedQuality>(formats.length())
-    for (index in 0 until formats.length()) {
+    val count = minOf(formats.length(), MAX_FORMATS)
+    val entries = ArrayList<RankedQuality>(count)
+    for (index in 0 until count) {
         val item = formats.optJSONObject(index) ?: continue
         val fn = item.optString("fn").trim()
         if (fn.isEmpty() || fn.equals("audio", ignoreCase = true)) continue

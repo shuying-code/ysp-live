@@ -29,6 +29,9 @@ pub enum CoreError {
     #[error("桥消息缺少字段: {0}")]
     MissingField(&'static str),
 
+    #[error("桥消息长度超过限制")]
+    BridgeMessageTooLarge,
+
     #[error("未知桥消息类型: {0}")]
     UnknownBridgeEvent(String),
 

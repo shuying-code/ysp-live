@@ -12,7 +12,7 @@ use tao::event_loop::{ControlFlow, EventLoop};
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows};
 use tao::window::{Fullscreen, Window, WindowBuilder};
 use url::Url;
-use wry::{WebView, WebViewBuilder};
+use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder};
 use ysp_core::{formats_high_to_low, BridgeEvent, Channel, ChannelCatalog, LiveInfo, StreamFormat};
 
 use crate::click::{
@@ -34,6 +34,7 @@ const LIVE_INFO_TIMEOUT: Duration = Duration::from_secs(60);
 const TRANSITION_TIMEOUT: Duration = Duration::from_secs(20);
 const TRANSITION_NATIVE_SETTLE: Duration = Duration::from_millis(900);
 const TRANSITION_RAISE_INTERVAL: Duration = Duration::from_millis(250);
+const MAX_BRIDGE_MESSAGE_LEN: usize = 256 * 1024;
 
 static GUI_STARTED: AtomicBool = AtomicBool::new(false);
 
@@ -270,6 +271,14 @@ pub fn run() -> Result<()> {
     let handler_inbox = Arc::clone(&inbox);
     let ipc = move |request: wry::http::Request<String>| {
         let raw = request.body();
+        if raw.len() > MAX_BRIDGE_MESSAGE_LEN {
+            logging::warn("拒绝过大的鉴权桥消息");
+            return;
+        }
+        if !is_allowed_bridge_source(request.uri().to_string().as_str()) {
+            logging::warn("拒绝来源不在白名单内的鉴权桥消息");
+            return;
+        }
         match BridgeEvent::from_ipc(raw) {
             Ok(event) => handler_inbox.push(event),
             Err(error) => {
@@ -282,7 +291,11 @@ pub fn run() -> Result<()> {
         .with_url(&config.start_url)
         .with_autoplay(true)
         .with_initialization_script(include_str!("../../../assets/auth_bridge.js"))
-        .with_ipc_handler(ipc);
+        .with_ipc_handler(ipc)
+        .with_navigation_handler(|url| is_allowed_auth_navigation(&url))
+        .with_permission_handler(|_| PermissionResponse::Deny)
+        .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_download_started_handler(|_, _| false);
 
     let webview = builder.build(&window).context("创建 WebView2 失败")?;
     logging::info("WebView2 已创建，等待官方播放器鉴权");
@@ -426,10 +439,12 @@ pub fn run() -> Result<()> {
                     _ => {}
                 },
                 BridgeEvent::Ready { url } => {
-                    logging::info(&format!(
-                        "鉴权桥页面就绪：{}",
-                        url.as_deref().unwrap_or("about:blank")
-                    ));
+                    let host = url
+                        .as_deref()
+                        .and_then(|raw| Url::parse(raw).ok())
+                        .and_then(|url| url.host_str().map(str::to_owned))
+                        .unwrap_or_else(|| "unknown".to_string());
+                    logging::info(&format!("鉴权桥页面就绪：host={host}"));
                 }
                 BridgeEvent::Error { code, message } => {
                     logging::error(&format!(
@@ -1635,11 +1650,47 @@ fn validate_start_url(raw: &str) -> Result<()> {
     if url.scheme() != "https" {
         bail!("启动 URL 必须使用 HTTPS");
     }
+    if !url.username().is_empty() || url.password().is_some() {
+        bail!("启动 URL 不能包含用户凭据");
+    }
     let host = url.host_str().context("启动 URL 缺少主机名")?;
-    if host != "yangshipin.cn" && !host.ends_with(".yangshipin.cn") {
+    if !is_allowed_yangshipin_host(host) {
         bail!("启动 URL 必须位于 yangshipin.cn 域名");
     }
     Ok(())
+}
+
+fn is_allowed_auth_navigation(raw: &str) -> bool {
+    if raw == "about:blank" {
+        return true;
+    }
+    Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.host_str().is_some_and(is_allowed_bridge_host)
+    })
+}
+
+fn is_allowed_bridge_source(raw: &str) -> bool {
+    Url::parse(raw).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.host_str().is_some_and(is_allowed_bridge_host)
+    })
+}
+
+fn is_allowed_bridge_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    ["yangshipin.cn", "cctv.com", "cctv.cn", "cntv.cn"]
+        .iter()
+        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+fn is_allowed_yangshipin_host(host: &str) -> bool {
+    let host = host.to_ascii_lowercase();
+    host == "yangshipin.cn" || host.ends_with(".yangshipin.cn")
 }
 
 fn print_help() {

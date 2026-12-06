@@ -246,9 +246,6 @@ pub fn locate_mpv() -> Option<PathBuf> {
     {
         candidates.push(PathBuf::from(r"C:\Program Files\mpv\mpv.exe"));
         candidates.push(PathBuf::from(r"C:\Program Files (x86)\mpv\mpv.exe"));
-        candidates.push(PathBuf::from(
-            r"F:\codex工作区\wallpaper-rs\bundled-mpv\mpv.exe",
-        ));
     }
 
     #[cfg(all(unix, not(target_os = "macos")))]

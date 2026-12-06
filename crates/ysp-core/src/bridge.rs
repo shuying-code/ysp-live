@@ -8,6 +8,7 @@ use crate::error::CoreError;
 
 pub const DEFAULT_STREAM_REFRESH_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
 const MAX_PLAY_URL_LEN: usize = 8192;
+const MAX_BRIDGE_MESSAGE_LEN: usize = 256 * 1024;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct PlayUrl {
@@ -28,7 +29,7 @@ impl PlayUrl {
 
         let url = Url::parse(raw)?;
         let scheme = url.scheme().to_ascii_lowercase();
-        if scheme != "https" && scheme != "http" {
+        if scheme != "https" {
             return Err(CoreError::UnsupportedScheme(scheme));
         }
         if !url.username().is_empty() || url.password().is_some() {
@@ -280,6 +281,9 @@ pub enum BridgeEvent {
 
 impl BridgeEvent {
     pub fn from_ipc(raw: &str) -> Result<Self, CoreError> {
+        if raw.len() > MAX_BRIDGE_MESSAGE_LEN {
+            return Err(CoreError::BridgeMessageTooLarge);
+        }
         let value: serde_json::Value = serde_json::from_str(raw)?;
         let kind = value
             .get("type")
@@ -425,6 +429,31 @@ mod tests {
         assert!(matches!(
             PlayUrl::parse("https://example.com/video.mp4"),
             Err(CoreError::NotHls)
+        ));
+        assert!(matches!(
+            PlayUrl::parse("http://example.com/channel.m3u8"),
+            Err(CoreError::UnsupportedScheme(scheme)) if scheme == "http"
+        ));
+        assert!(matches!(
+            PlayUrl::parse("https://user:secret@example.com/channel.m3u8"),
+            Err(CoreError::PlayUrlHasCredentials)
+        ));
+        let oversized = format!("https://example.com/{}.m3u8", "a".repeat(MAX_PLAY_URL_LEN));
+        assert!(matches!(
+            PlayUrl::parse(&oversized),
+            Err(CoreError::PlayUrlTooLong)
+        ));
+    }
+
+    #[test]
+    fn rejects_oversized_bridge_messages() {
+        let raw = format!(
+            r#"{{"type":"error","message":"{}"}}"#,
+            "a".repeat(MAX_BRIDGE_MESSAGE_LEN)
+        );
+        assert!(matches!(
+            BridgeEvent::from_ipc(&raw),
+            Err(CoreError::BridgeMessageTooLarge)
         ));
     }
 

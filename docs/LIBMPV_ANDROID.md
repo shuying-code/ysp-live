@@ -15,10 +15,11 @@ Android 端不是“预留接口”，已经接入真实的 libmpv JNI：
 
 ```text
 android/app/src/main/jniLibs/arm64-v8a/
+android/app/src/main/jniLibs/armeabi-v7a/
 android/app/src/main/jniLibs/x86_64/
 ```
 
-每个 ABI 包含 `libmpv.so`、`libmpvkt_jni.so`、FFmpeg 的 `libav*.so`、`libsw*.so` 和 `libc++_shared.so`。
+每个 ABI 包含 `libmpv.so`、`libmpvkt_jni.so`、FFmpeg 的 `libav*.so`、`libsw*.so` 和 `libc++_shared.so`；`armeabi-v7a` 额外用于 32 位老设备验证。
 
 ## 2. 上游版本和许可证
 

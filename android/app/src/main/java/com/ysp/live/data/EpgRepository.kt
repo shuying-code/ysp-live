@@ -2,6 +2,7 @@ package com.ysp.live.data
 
 import android.util.Log
 import com.ysp.live.NativeCore
+import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
@@ -20,6 +21,9 @@ object EpgRepository {
     private const val TAG = "YspLive"
     private const val CONNECT_TIMEOUT_MS = 5_000
     private const val READ_TIMEOUT_MS = 8_000
+    private const val MAX_RESPONSE_BYTES = 2L * 1024 * 1024
+    private const val MAX_PROGRAMS = 2_048
+    private const val MAX_CACHE_ENTRIES = 48
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -45,6 +49,7 @@ object EpgRepository {
                     Log.w(TAG, "节目单加载失败", error)
                 }
                 .onSuccess { programs ->
+                    if (cache.size >= MAX_CACHE_ENTRIES) cache.clear()
                     cache[cacheKey] = programs
                 }
             callback(result)
@@ -66,7 +71,26 @@ object EpgRepository {
             if (connection.responseCode !in 200..299) {
                 error("节目单请求失败：HTTP ${connection.responseCode}")
             }
-            return parsePrograms(connection.inputStream.use { it.readBytes() })
+            val declaredLength = connection.contentLength.toLong()
+            if (declaredLength > MAX_RESPONSE_BYTES) {
+                error("节目单响应过大")
+            }
+            val body = connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_RESPONSE_BYTES) {
+                        error("节目单响应过大")
+                    }
+                    output.write(buffer, 0, read)
+                }
+                output.toByteArray()
+            }
+            return parsePrograms(body)
         } finally {
             connection.disconnect()
         }
@@ -75,7 +99,7 @@ object EpgRepository {
     private fun parsePrograms(data: ByteArray): List<EpgProgram> {
         val reader = ProtoReader(data)
         val programs = ArrayList<EpgProgram>()
-        while (reader.hasMore()) {
+        while (reader.hasMore() && programs.size < MAX_PROGRAMS) {
             val key = reader.readVarint()
             val tag = (key ushr 3).toInt()
             val wire = (key and 0x7L).toInt()
@@ -148,12 +172,13 @@ object EpgRepository {
         }
 
         fun readBytes(): ByteArray {
-            val length = readVarint().toInt()
-            if (length < 0 || position + length > data.size) {
+            val length = readVarint()
+            if (length < 0 || length > (data.size - position).toLong()) {
                 error("节目单 protobuf 长度无效")
             }
-            return data.copyOfRange(position, position + length).also {
-                position += length
+            val end = position + length.toInt()
+            return data.copyOfRange(position, end).also {
+                position = end
             }
         }
 
@@ -163,14 +188,20 @@ object EpgRepository {
             when (wire) {
                 0 -> readVarint()
                 1 -> advance(8)
-                2 -> advance(readVarint().toInt())
+                2 -> {
+                    val length = readVarint()
+                    if (length < 0 || length > (data.size - position).toLong()) {
+                        error("节目单 protobuf 长度无效")
+                    }
+                    advance(length.toInt())
+                }
                 5 -> advance(4)
                 else -> error("不支持的节目单 protobuf 字段类型：$wire")
             }
         }
 
         private fun advance(length: Int) {
-            if (length < 0 || position + length > data.size) {
+            if (length < 0 || length > data.size - position) {
                 error("节目单 protobuf 跳转越界")
             }
             position += length

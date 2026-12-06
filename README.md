@@ -45,6 +45,7 @@
 | 平台 | 架构 | 产物 | 说明 |
 |---|---|---|---|
 | Android TV / 手机 | arm64-v8a | [ysp-live-android-arm64.apk](https://github.com/shuying-code/ysp-live/releases/latest/download/ysp-live-android-arm64.apk) | Android 6.0+；**调试签名预览包**，可直接侧载，不是商店正式签名 |
+| Android 老设备 / 32 位盒子 | armeabi-v7a | [ysp-live-android-armv7.apk](https://github.com/shuying-code/ysp-live/releases/latest/download/ysp-live-android-armv7.apk) | Android 6.0+；适合仅支持 32 位 ARM 的老电视/盒子；**调试签名预览包** |
 | iPhone / iPad | arm64 | [ysp-live-ios-unsigned.ipa](https://github.com/shuying-code/ysp-live/releases/latest/download/ysp-live-ios-unsigned.ipa) | iOS 17+；**未签名 IPA**，需 Sideloadly/AltStore/Xcode 自行签名 |
 | 校验文件 | — | [SHA256SUMS.txt](https://github.com/shuying-code/ysp-live/releases/latest/download/SHA256SUMS.txt) | 下载后建议先校验 |
 | 全部版本 | — | [Releases 页面](https://github.com/shuying-code/ysp-live/releases) | 历史版本与更新说明 |
@@ -241,7 +242,7 @@ Push-Location android
 Pop-Location
 ```
 
-可用 ABI：`arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`。Release 默认只提供 arm64 预览包；其他 ABI 请按需构建并真机验证。
+可用 ABI：`arm64-v8a`、`armeabi-v7a`、`x86_64`、`x86`。Release 默认提供 arm64 与 armeabi-v7a 预览包；x86/x86_64 主要用于模拟器调试。
 
 ### 4. iOS
 

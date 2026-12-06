@@ -59,8 +59,10 @@ object NativeCore {
     }
 
     private fun kotlinValidatePlayUrl(url: String): Boolean = runCatching {
+        if (url.length > 8192) return@runCatching false
         val uri = URI(url)
         uri.scheme.equals("https", ignoreCase = true) &&
+            uri.rawUserInfo == null &&
             !uri.host.isNullOrBlank() &&
             uri.path.orEmpty().lowercase().endsWith(".m3u8")
     }.getOrDefault(false)

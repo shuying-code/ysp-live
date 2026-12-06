@@ -37,6 +37,9 @@ enum EpgError: LocalizedError {
 actor EpgRepository {
     static let shared = EpgRepository()
 
+    private static let maxResponseBytes = 2 * 1024 * 1024
+    private static let maxCacheEntries = 48
+
     private let userAgent =
         "Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
     private var cache: [String: [EpgProgram]] = [:]
@@ -56,15 +59,30 @@ actor EpgRepository {
         request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/octet-stream", forHTTPHeaderField: "Accept")
 
-        let (data, response) = try await URLSession.shared.data(for: request)
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard let http = response as? HTTPURLResponse else {
             throw EpgError.invalidResponse
         }
         guard (200...299).contains(http.statusCode) else {
             throw EpgError.httpStatus(http.statusCode)
         }
+        guard http.expectedContentLength <= Int64(Self.maxResponseBytes) else {
+            throw EpgError.malformedData
+        }
+
+        var data = Data()
+        data.reserveCapacity(Int(max(0, min(http.expectedContentLength, 256 * 1024))))
+        for try await byte in bytes {
+            guard data.count < Self.maxResponseBytes else {
+                throw EpgError.malformedData
+            }
+            data.append(byte)
+        }
 
         let programs = try EpgParser.parse([UInt8](data))
+        if cache.count >= Self.maxCacheEntries {
+            cache.removeAll(keepingCapacity: true)
+        }
         cache[cacheKey] = programs
         return programs
     }

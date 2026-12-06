@@ -1,5 +1,10 @@
 (function () {
   if (window.__yspBridgeInstalled) return;
+  try {
+    if (window.top && window !== window.top) return;
+  } catch (_) {
+    return;
+  }
   window.__yspBridgeInstalled = true;
 
   var lastUrl = "";
@@ -18,6 +23,43 @@
   var backupHls = null;
   var lastHeartbeatTime = -1;
   var heartbeatTimer = null;
+  var MAX_BRIDGE_MESSAGE_LENGTH = 128 * 1024;
+
+  function endsWithText(value, suffix) {
+    return (
+      typeof value === "string" &&
+      value.length >= suffix.length &&
+      value.slice(value.length - suffix.length) === suffix
+    );
+  }
+
+  function isConnectedNode(node) {
+    if (!node) return false;
+    if (typeof node.isConnected === "boolean") return node.isConnected;
+    try {
+      return document.documentElement.contains(node);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function forEachMedia(visitor) {
+    var media = document.querySelectorAll("video,audio");
+    for (var i = 0; i < media.length; i += 1) {
+      try {
+        visitor(media[i]);
+      } catch (_) {}
+    }
+  }
+
+  function pinToViewport(node) {
+    node.style.setProperty("top", "0", "important");
+    node.style.setProperty("right", "0", "important");
+    node.style.setProperty("bottom", "0", "important");
+    node.style.setProperty("left", "0", "important");
+    node.style.setProperty("width", "100vw", "important");
+    node.style.setProperty("height", "100vh", "important");
+  }
 
   function requestedPidFromLocation() {
     try {
@@ -46,13 +88,13 @@
     var host = String(location.hostname || "").toLowerCase();
     return (
       host === "yangshipin.cn" ||
-      host.endsWith(".yangshipin.cn") ||
+      endsWithText(host, ".yangshipin.cn") ||
       host === "cctv.com" ||
-      host.endsWith(".cctv.com") ||
+      endsWithText(host, ".cctv.com") ||
       host === "cctv.cn" ||
-      host.endsWith(".cctv.cn") ||
+      endsWithText(host, ".cctv.cn") ||
       host === "cntv.cn" ||
-      host.endsWith(".cntv.cn")
+      endsWithText(host, ".cntv.cn")
     );
   }
 
@@ -60,7 +102,14 @@
     if (!allowedHost()) return;
     var text;
     try {
+      if (
+        typeof window.__yspBridgeSessionToken === "string" &&
+        window.__yspBridgeSessionToken
+      ) {
+        payload.__yspBridgeToken = window.__yspBridgeSessionToken;
+      }
       text = JSON.stringify(payload);
+      if (text.length > MAX_BRIDGE_MESSAGE_LENGTH) return;
     } catch (_) {
       return;
     }
@@ -103,7 +152,7 @@
     if (
       window.__yspBackupActive &&
       backupVideo &&
-      backupVideo.isConnected
+      isConnectedNode(backupVideo)
     ) {
       return backupVideo;
     }
@@ -113,7 +162,7 @@
     var bestArea = 0;
     for (var i = 0; i < videos.length; i += 1) {
       var candidate = videos[i];
-      if (!candidate || !candidate.isConnected) continue;
+      if (!isConnectedNode(candidate)) continue;
       var rect = candidate.getBoundingClientRect();
       var area = Math.max(0, rect.width) * Math.max(0, rect.height);
       if (!best || area > bestArea) {
@@ -219,7 +268,7 @@
     if (nativeOwnsStream) return false;
     var video = findOfficialVideo();
     if (!video) return false;
-    if (!force && video === focusedVideo && video.isConnected) return true;
+    if (!force && video === focusedVideo && isConnectedNode(video)) return true;
     focusedVideo = video;
     var node = video;
 
@@ -234,9 +283,7 @@
       }
 
       node.style.setProperty("position", "fixed", "important");
-      node.style.setProperty("inset", "0", "important");
-      node.style.setProperty("width", "100vw", "important");
-      node.style.setProperty("height", "100vh", "important");
+      pinToViewport(node);
       node.style.setProperty("transform", "none", "important");
       node.style.setProperty("overflow", "hidden", "important");
       node.style.setProperty("background", "#000", "important");
@@ -312,7 +359,7 @@
         var parsed = new URL(candidate, location.href);
         if (
           parsed.protocol !== "https:" ||
-          !parsed.pathname.toLowerCase().endsWith(".m3u8")
+          !endsWithText(parsed.pathname.toLowerCase(), ".m3u8")
         ) {
           continue;
         }
@@ -443,28 +490,7 @@
         reportVideoSize(target);
       }
     },
-    true,
-  );
-
-  document.addEventListener(
-    "playing",
-    function (event) {
-      var target = event && event.target;
-      if (
-        target &&
-        String(target.tagName || "").toUpperCase() === "VIDEO"
-      ) {
-        if (window.__yspBackupActive && target !== backupVideo) {
-          try {
-            target.muted = true;
-            target.pause();
-          } catch (_) {}
-          return;
-        }
-        reportVideoSize(target);
-      }
-    },
-    true,
+    true
   );
 
   window.addEventListener("resize", function () {
@@ -476,13 +502,12 @@
     function () {
       if (!requestedPid) requestedPid = requestedPidFromLocation();
       syncNativeMode();
-    },
-    { once: true },
+    }
   );
 
   function silenceOfficialPlayback() {
     try {
-      document.querySelectorAll("video,audio").forEach(function (video) {
+      forEachMedia(function (video) {
         video.muted = true;
         if (!video.paused) video.pause();
       });
@@ -528,7 +553,7 @@
       var parsed = new URL(source, location.href);
       if (
         parsed.protocol !== "https:" ||
-        !parsed.pathname.toLowerCase().endsWith(".m3u8")
+        !endsWithText(parsed.pathname.toLowerCase(), ".m3u8")
       ) {
         return false;
       }
@@ -538,12 +563,10 @@
 
     stopBackupPlayback();
     silenceOfficialPlayback();
-    try {
-      document.querySelectorAll("video,audio").forEach(function (candidate) {
-        candidate.muted = true;
-        candidate.pause();
-      });
-    } catch (_) {}
+    forEachMedia(function (candidate) {
+      candidate.muted = true;
+      candidate.pause();
+    });
 
     var video = document.createElement("video");
     video.id = "yspBackupVideo";
@@ -553,9 +576,7 @@
     video.muted = false;
     video.volume = 1;
     video.style.setProperty("position", "fixed", "important");
-    video.style.setProperty("inset", "0", "important");
-    video.style.setProperty("width", "100vw", "important");
-    video.style.setProperty("height", "100vh", "important");
+    pinToViewport(video);
     video.style.setProperty("background", "#000", "important");
     video.style.setProperty("z-index", "2147483647", "important");
     video.style.setProperty("object-fit", "contain", "important");
@@ -625,7 +646,7 @@
     var video = findOfficialVideo();
     if (!video) return false;
     try {
-      document.querySelectorAll("video,audio").forEach(function (candidate) {
+      forEachMedia(function (candidate) {
         if (candidate !== video) {
           candidate.muted = true;
           candidate.volume = 0;
@@ -708,7 +729,7 @@
         target.pause();
       } catch (_) {}
     },
-    true,
+    true
   );
 
   document.addEventListener(
@@ -734,7 +755,7 @@
         backup: isBackupMedia(target),
       });
     },
-    true,
+    true
   );
 
   document.addEventListener(
@@ -758,7 +779,7 @@
         backup: isBackupMedia(target),
       });
     },
-    true,
+    true
   );
 
   document.addEventListener(
@@ -775,7 +796,7 @@
         message: "video error " + String(code),
       });
     },
-    true,
+    true
   );
 
   window.__yspSetNativeMode = function (enabled) {
@@ -889,7 +910,7 @@
         String(vm.videoConfig.pid),
         vm.videoConfig.vid,
         target,
-        0,
+        0
       );
       if (result && typeof result.catch === "function") {
         result.catch(function () {});
@@ -926,6 +947,10 @@
     }
   };
 
+  function __yspSanitizeMessage(text) {
+    return String(text == null ? "" : text).replace(/https?:\/\/[^\s"'<>]+/gi, "[url]");
+  }
+
   window.addEventListener("error", function (event) {
     if (captured) return;
     var message = String((event && event.message) || "page error");
@@ -935,7 +960,7 @@
     post({
       type: "error",
       code: "page_error",
-      message: message.slice(0, 300),
+      message: __yspSanitizeMessage(message).slice(0, 300),
     });
   });
 
@@ -948,7 +973,7 @@
     post({
       type: "error",
       code: "unhandled_rejection",
-      message: message.slice(0, 300),
+      message: __yspSanitizeMessage(message).slice(0, 300),
     });
   });
 
@@ -957,7 +982,7 @@
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", announceReady, { once: true });
+    document.addEventListener("DOMContentLoaded", announceReady);
   } else {
     announceReady();
   }
