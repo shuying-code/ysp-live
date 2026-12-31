@@ -1,0 +1,188 @@
+name: Release Build
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v[0-9][0-9].[0-9][0-9].[0-9][0-9]'
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+    steps:
+      - name: Resolve release tag (auto-increment)
+        id: resolve
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "::notice::使用推送的 release tag: ${GITHUB_REF_NAME}"
+            exit 0
+          fi
+          tags="$(
+            gh api "repos/${GITHUB_REPOSITORY}/tags?per_page=100" \
+              --jq '.[].name' 2>/dev/null \
+              | grep -E '^v[0-9]{2}\.[0-9]{2}\.[0-9]{2}$' | sort -uV || true
+          )"
+          latest="$(printf '%s\n' "${tags}" | sed '/^$/d' | sort -uV | tail -1 || true)"
+          if [ -z "${latest:-}" ]; then
+            next="v00.00.01"
+          else
+            ver="${latest#v}"
+            major="${ver%%.*}"
+            rest="${ver#*.}"
+            minor="${rest%%.*}"
+            patch="${rest#*.}"
+            m=$((10#$major)); n=$((10#$minor)); p=$((10#$patch))
+            p=$((p + 1))
+            if [ "$p" -ge 10 ]; then p=0; n=$((n + 1)); fi
+            if [ "$n" -ge 10 ]; then n=0; m=$((m + 1)); fi
+            next="v$(printf '%02d.%02d.%02d' "$m" "$n" "$p")"
+          fi
+          echo "tag=${next}" >> "$GITHUB_OUTPUT"
+          echo "::notice::自动生成 release tag: ${next}（上次打包版本: ${latest:-无}）"
+
+  android:
+    name: Build ${{ matrix.abi }} debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            rust_target: aarch64-linux-android
+            asset: ysp-live-android-arm64.apk
+            artifact: arm64
+          - abi: armeabi-v7a
+            rust_target: armv7-linux-androideabi
+            asset: ysp-live-android-armv7.apk
+            artifact: armv7
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust_target }}
+      - name: Install Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMGR="$(find "$SDK/cmdline-tools" -name sdkmanager -type f 2>/dev/null | sort | tail -1)"
+          test -n "$SDKMGR"
+          yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+          "$SDKMGR" --install "platform-tools" "platforms;android-34" "build-tools;34.0.0" "ndk;26.1.10909125"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK/ndk/26.1.10909125" >> "$GITHUB_ENV"
+      - name: Download verified native libraries
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/fetch-android-natives.ps1 -Abi ${{ matrix.abi }}
+      - name: Build Rust JNI
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File ./scripts/build-android-rust.ps1 -Abi ${{ matrix.abi }}
+      - name: Build APK
+        working-directory: android
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:assembleStandardDebug -PyspAbi=${{ matrix.abi }} --no-daemon
+      - name: Prepare release asset
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk dist/${{ matrix.asset }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ysp-live-android-${{ matrix.artifact }}
+          path: dist/${{ matrix.asset }}
+          if-no-files-found: error
+
+  ios:
+    name: Build unsigned IPA
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Verify bundled iOS resources
+        run: |
+          test -s ios/YspLive/Resources/channels.json
+          test -s ios/YspLive/Resources/auth_bridge.js
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build device app
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          xcodebuild \
+            -project YspLive.xcodeproj \
+            -scheme YspLive \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP_PATH="build/Build/Products/Release-iphoneos/YspLive.app"
+          test -d "$APP_PATH"
+          rm -rf Payload
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/
+          mkdir -p dist
+          ditto -c -k --sequesterRsrc --keepParent Payload dist/ysp-live-ios-unsigned.ipa
+          shasum -a 256 dist/ysp-live-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ysp-live-ios-unsigned
+          path: ios/dist/ysp-live-ios-unsigned.ipa
+          if-no-files-found: error
+
+  release:
+    needs: [version, android, ios]
+    if: >-
+      ${{ !cancelled()
+        && needs.version.result == 'success'
+        && (needs.android.result == 'success' || needs.ios.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Warn if any build did not succeed
+        run: |
+          if [ "${{ needs.android.result }}" != "success" ]; then
+            echo "::warning::Android 构建未成功（状态: ${{ needs.android.result }}），本次 Release 暂不含 Android 产物"
+          fi
+          if [ "${{ needs.ios.result }}" != "success" ]; then
+            echo "::warning::iOS 构建未成功（状态: ${{ needs.ios.result }}），本次 Release 暂不含 iOS 产物"
+          fi
+      - uses: actions/download-artifact@v8
+        with:
+          path: assets
+          merge-multiple: true
+          pattern: ysp-live-*
+      - name: Generate checksums
+        run: |
+          cd assets
+          find . -type f ! -path '*/SHA256SUMS.txt' | sort | xargs sha256sum > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: ${{ needs.version.outputs.tag }}
+          generate_release_notes: true
+          files: assets/*
