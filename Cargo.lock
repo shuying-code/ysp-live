@@ -2879,10 +2879,33 @@ dependencies = [
  "serde",
  "serde_json",
  "tao",
- "ureq",
  "url",
  "windows-sys 0.61.2",
  "wry",
+ "ysp-core",
+ "ysp-desktop-mpv",
+ "ysp-desktop-ui",
+]
+
+[[package]]
+name = "ysp-desktop-mpv"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "serde_json",
+ "windows-sys 0.61.2",
+ "ysp-core",
+]
+
+[[package]]
+name = "ysp-desktop-ui"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "ureq",
+ "windows-sys 0.61.2",
  "ysp-core",
 ]
 

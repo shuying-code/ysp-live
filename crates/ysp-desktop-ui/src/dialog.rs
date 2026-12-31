@@ -1,6 +1,6 @@
-pub fn show_error(title: &str, message: &str) {
+pub fn show_error(title: &str, message: &str, log_path: Option<&std::path::Path>) {
     let mut detail = message.to_string();
-    if let Some(path) = crate::infrastructure::logging::log_path() {
+    if let Some(path) = log_path {
         detail.push_str("\n\n详细日志：\n");
         detail.push_str(&path.display().to_string());
     }

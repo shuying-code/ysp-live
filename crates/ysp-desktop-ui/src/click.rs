@@ -38,12 +38,7 @@ impl Default for ClickWatcher {
             let hook = unsafe {
                 SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0)
             };
-            let hook = if hook.is_null() {
-                crate::infrastructure::logging::warn("安装鼠标钩子失败，回退到轮询检测单击");
-                None
-            } else {
-                Some(hook)
-            };
+            let hook = if hook.is_null() { None } else { Some(hook) };
             Self {
                 left_down: false,
                 last_cursor: None,
@@ -63,6 +58,17 @@ impl Default for ClickWatcher {
 impl ClickWatcher {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn hook_installed(&self) -> bool {
+        #[cfg(windows)]
+        {
+            self.hook.is_some()
+        }
+        #[cfg(not(windows))]
+        {
+            true
+        }
     }
 
     /// Returns true when the cursor moved far enough since the previous poll.

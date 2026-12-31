@@ -10,3 +10,5 @@ index = "sparse+https://rsproxy.cn/index/"
 [http]
 multiplexing = false
 
+[target.x86_64-pc-windows-msvc]
+linker = "lld-link.exe"

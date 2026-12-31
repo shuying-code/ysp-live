@@ -15,15 +15,15 @@ use url::Url;
 use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder};
 use ysp_core::{formats_high_to_low, BridgeEvent, Channel, ChannelCatalog, LiveInfo, StreamFormat};
 
-use crate::domain::transition;
-use crate::infrastructure::logging;
-use crate::infrastructure::mpv::MpvController;
-use crate::interfaces::click::{
+use ysp_core::domain::transition;
+use ysp_desktop_mpv::logging;
+use ysp_desktop_mpv::mpv::MpvController;
+use ysp_desktop_ui::click::{
     cursor_inside_window, cursor_over_process, foreground_belongs_to, ClickWatcher,
 };
-use crate::interfaces::controls::{self, ControlsMessage};
-use crate::interfaces::drawer::{self, DrawerMessage, DrawerState};
-use crate::interfaces::guide::{self, EpgProgram};
+use ysp_desktop_ui::controls::{self, ControlsMessage};
+use ysp_desktop_ui::drawer::{self, DrawerMessage, DrawerState};
+use ysp_desktop_ui::guide::{self, EpgProgram};
 
 const DEFAULT_START_URL: &str = "https://yangshipin.cn/tv/home?pid=600152137";
 const QUALITY_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -160,7 +160,7 @@ pub fn run() -> Result<()> {
     logging::info(&format!(
         "YSP Live 原型启动；WebView={}；mpv={}",
         if config.visible { "可见" } else { "隐藏" },
-        crate::infrastructure::mpv::locate_mpv()
+        ysp_desktop_mpv::mpv::locate_mpv()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "未找到".to_string())
     ));
@@ -182,7 +182,7 @@ pub fn run() -> Result<()> {
     }
 
     let mut mpv = MpvController::new();
-    crate::infrastructure::mpv::assert_mpv_available(&mpv)?;
+    ysp_desktop_mpv::mpv::assert_mpv_available(&mpv)?;
     if mpv.executable().is_none() {
         bail!("mpv unavailable");
     }
@@ -345,6 +345,9 @@ pub fn run() -> Result<()> {
     };
     let mut drawer = DrawerState::new(initial_pid);
     let mut mouse = ClickWatcher::new();
+    if !mouse.hook_installed() {
+        logging::warn("安装鼠标钩子失败，回退到轮询检测单击");
+    }
     let mut epg_cache: HashMap<String, (String, Vec<EpgProgram>)> = HashMap::new();
     let (epg_tx, epg_rx) = mpsc::channel::<EpgResult>();
     let mut awaiting_live_info_since = Instant::now();
@@ -686,7 +689,7 @@ pub fn run() -> Result<()> {
             foreground_belongs_to(&[std::process::id(), mpv_pid.unwrap_or_default()]);
         let cursor_moved = mouse.moved();
         let cursor_on_video = if flow.mode == PlaybackMode::Official {
-            crate::interfaces::click::cursor_over_any_process(&[std::process::id()])
+            ysp_desktop_ui::click::cursor_over_any_process(&[std::process::id()])
         } else {
             cursor_over_process(mpv_pid)
         };
@@ -1568,7 +1571,11 @@ fn show_switch_error(message: &str) {
 }
 
 fn dialog_error(title: &str, message: &str) {
-    crate::interfaces::dialog::show_error(title, message);
+    ysp_desktop_ui::dialog::show_error(
+        title,
+        message,
+        logging::log_path().map(|path| path.as_path()),
+    );
 }
 
 impl Config {

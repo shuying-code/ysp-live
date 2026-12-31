@@ -1,0 +1,21 @@
+[package]
+name = "ysp-desktop-mpv"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "mpv process lifecycle, Win32 JobObject, named-pipe IPC and logging for YSP Live desktop"
+
+[dependencies]
+anyhow.workspace = true
+serde_json.workspace = true
+ysp-core = { path = "../ysp-core" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }

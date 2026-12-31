@@ -6,23 +6,22 @@ license.workspace = true
 rust-version.workspace = true
 description = "Windows proof-of-concept: hidden WebView auth bridge + native mpv playback"
 
+[[bin]]
+name = "ysp-desktop"
+path = "src/main.rs"
+
 [dependencies]
-anyhow = "1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tao = "0.37.3"
-ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
-url = "2"
-wry = "0.57.3"
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tao.workspace = true
+url.workspace = true
+wry.workspace = true
 ysp-core = { path = "../ysp-core" }
+ysp-desktop-mpv = { path = "../ysp-desktop-mpv" }
+ysp-desktop-ui = { path = "../ysp-desktop-ui" }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
-    "Win32_Foundation",
-    "Win32_System_JobObjects",
-    "Win32_System_Pipes",
-    "Win32_System_Threading",
-    "Win32_UI_Input_KeyboardAndMouse",
+windows-sys = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
-

@@ -7,8 +7,7 @@ rust-version.workspace = true
 description = "Shared channel, bridge-protocol and EPG core for YSP Live"
 
 [dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
-url = "2"
-
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+url.workspace = true

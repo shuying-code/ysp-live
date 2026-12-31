@@ -1,13 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod application;
-mod domain;
-mod infrastructure;
-mod interfaces;
 
 use application::webview_bridge;
-use infrastructure::logging;
-use interfaces::dialog;
+use ysp_desktop_mpv::logging;
+use ysp_desktop_ui::dialog;
 
 fn main() {
     if let Err(error) = webview_bridge::run() {
@@ -15,7 +12,11 @@ fn main() {
         let message = format!("{error:#}");
         logging::error(&message);
         if webview_bridge::gui_started() {
-            dialog::show_error("YSP Live 启动失败", &message);
+            dialog::show_error(
+                "YSP Live 启动失败",
+                &message,
+                logging::log_path().map(|path| path.as_path()),
+            );
         }
         std::process::exit(1);
     }
