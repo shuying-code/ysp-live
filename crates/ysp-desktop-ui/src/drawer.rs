@@ -1,6 +1,6 @@
-use serde::Serialize;
-use std::time::Instant;
-use ysp_core::ChannelCatalog;
+use serde::Serialize; // 引入模块 serde::Serialize
+use std::time::Instant; // 引入模块 std::time::Instant
+use ysp_core::ChannelCatalog; // 引入模块 ysp_core::ChannelCatalog
 
 const DRAWER_TEMPLATE: &str = r#"<!doctype html>
 <html lang="zh-CN">
@@ -250,114 +250,114 @@ renderGuide();
 </script>
 </body>
 </html>
-"#;
+"#; // 执行语句
 
-#[derive(Debug)]
-pub enum DrawerMessage {
-    SelectChannel(String),
-    Activity,
-    Close,
-    Quit,
-}
+#[derive(Debug)] // 派生常用特征实现
+pub enum DrawerMessage { // 定义枚举 DrawerMessage
+    SelectChannel(String), // 调用 SelectChannel
+    Activity, // 构造或分支 Activity
+    Close, // 构造或分支 Close
+    Quit, // 构造或分支 Quit
+} // 结束代码块
 
-impl DrawerMessage {
-    pub fn parse(raw: &str) -> Option<Self> {
-        let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-        match value.get("type")?.as_str()? {
-            "select_channel" => Some(Self::SelectChannel(value.get("pid")?.as_str()?.to_string())),
-            "activity" => Some(Self::Activity),
-            "close" => Some(Self::Close),
-            "quit" => Some(Self::Quit),
-            _ => None,
-        }
-    }
-}
+impl DrawerMessage { // 实现方法或特征
+    pub fn parse(raw: &str) -> Option<Self> { // 定义公开函数 parse
+        let value: serde_json::Value = serde_json::from_str(raw).ok()?; // 绑定变量 value
+        match value.get("type")?.as_str()? { // 模式匹配分支
+            "select_channel" => Some(Self::SelectChannel(value.get("pid")?.as_str()?.to_string())), // 匹配分支处理
+            "activity" => Some(Self::Activity), // 匹配分支处理
+            "close" => Some(Self::Close), // 匹配分支处理
+            "quit" => Some(Self::Quit), // 匹配分支处理
+            _ => None, // 匹配分支处理
+        } // 结束代码块
+    } // 结束代码块
+} // 结束代码块
 
-pub struct DrawerState {
-    pub visible: bool,
-    pub hide_at: Option<Instant>,
-    pub shown_at: Option<Instant>,
-    pub scroll_at: Option<Instant>,
-    pub current_pid: Option<String>,
-    pub generation: u64,
-}
+pub struct DrawerState { // 定义结构体 DrawerState
+    pub visible: bool, // 字段/参数 visible
+    pub hide_at: Option<Instant>, // 字段/参数 hide_at
+    pub shown_at: Option<Instant>, // 字段/参数 shown_at
+    pub scroll_at: Option<Instant>, // 字段/参数 scroll_at
+    pub current_pid: Option<String>, // 字段/参数 current_pid
+    pub generation: u64, // 字段/参数 generation
+} // 结束代码块
 
-impl DrawerState {
-    pub fn new(current_pid: Option<String>) -> Self {
-        Self {
-            visible: false,
-            hide_at: None,
-            shown_at: None,
-            scroll_at: None,
-            current_pid,
-            generation: 0,
-        }
-    }
-}
+impl DrawerState { // 实现方法或特征
+    pub fn new(current_pid: Option<String>) -> Self { // 定义公开函数 new
+        Self { // 构造或分支 Self
+            visible: false, // 字段/参数 visible
+            hide_at: None, // 字段/参数 hide_at
+            shown_at: None, // 字段/参数 shown_at
+            scroll_at: None, // 字段/参数 scroll_at
+            current_pid, // 传入或列举 current_pid
+            generation: 0, // 字段/参数 generation
+        } // 结束代码块
+    } // 结束代码块
+} // 结束代码块
 
-#[derive(Serialize)]
-struct MenuChannel {
-    name: String,
-    pid: String,
-    kind: String,
-    badge: Option<&'static str>,
-}
+#[derive(Serialize)] // 派生常用特征实现
+struct MenuChannel { // 定义结构体 MenuChannel
+    name: String, // 字段/参数 name
+    pid: String, // 字段/参数 pid
+    kind: String, // 字段/参数 kind
+    badge: Option<&'static str>, // 字段/参数 badge
+} // 结束代码块
 
-pub fn build_html(
-    catalog: &ChannelCatalog,
-    date_label: &str,
-    initial_pid: Option<&str>,
-) -> anyhow::Result<String> {
-    let channels = catalog
-        .channels
-        .iter()
-        .filter(|channel| !channel.requires_membership())
-        .map(|channel| MenuChannel {
-            name: channel.name.clone(),
-            pid: channel.pid.clone(),
-            kind: channel.kind.label().to_string(),
-            badge: channel.badge(),
-        })
-        .collect::<Vec<_>>();
-    let channels = serde_json::to_string(&channels)?;
-    let initial_pid = serde_json::to_string(initial_pid.unwrap_or(""))?;
-    Ok(DRAWER_TEMPLATE
-        .replace("__CHANNELS__", &channels)
-        .replace("__INITIAL_PID__", &initial_pid)
-        .replace("__DATE_LABEL__", date_label))
-}
+pub fn build_html( // 定义公开函数 build_html
+    catalog: &ChannelCatalog, // 字段/参数 catalog
+    date_label: &str, // 字段/参数 date_label
+    initial_pid: Option<&str>, // 字段/参数 initial_pid
+) -> anyhow::Result<String> { // 执行语句
+    let channels = catalog // 绑定变量 channels
+        .channels // 调用方法 channels
+        .iter() // 调用方法 iter
+        .filter(|channel| !channel.requires_membership()) // 按条件过滤
+        .map(|channel| MenuChannel { // 映射转换值
+            name: channel.name.clone(), // 字段/参数 name
+            pid: channel.pid.clone(), // 字段/参数 pid
+            kind: channel.kind.label().to_string(), // 字段/参数 kind
+            badge: channel.badge(), // 字段/参数 badge
+        }) // 结束代码块
+        .collect::<Vec<_>>(); // 收集为集合
+    let channels = serde_json::to_string(&channels)?; // 绑定变量 channels
+    let initial_pid = serde_json::to_string(initial_pid.unwrap_or(""))?; // 绑定变量 initial_pid
+    Ok(DRAWER_TEMPLATE // 返回成功结果
+        .replace("__CHANNELS__", &channels) // 调用方法 replace
+        .replace("__INITIAL_PID__", &initial_pid) // 调用方法 replace
+        .replace("__DATE_LABEL__", date_label)) // 调用方法 replace
+} // 结束代码块
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[cfg(test)] // 仅测试环境编译
+mod tests { // 声明子模块 tests
+    use super::*; // 引入模块 super::*
 
-    #[test]
-    fn parses_drawer_messages() {
-        assert!(matches!(
-            DrawerMessage::parse(r#"{"type":"select_channel","pid":"600001859"}"#),
-            Some(DrawerMessage::SelectChannel(pid)) if pid == "600001859"
-        ));
-        assert!(matches!(
-            DrawerMessage::parse(r#"{"type":"activity"}"#),
-            Some(DrawerMessage::Activity)
-        ));
-        assert!(matches!(
-            DrawerMessage::parse(r#"{"type":"close"}"#),
-            Some(DrawerMessage::Close)
-        ));
-        assert!(matches!(
-            DrawerMessage::parse(r#"{"type":"quit"}"#),
-            Some(DrawerMessage::Quit)
-        ));
-    }
+    #[test] // 单元测试用例标记
+    fn parses_drawer_messages() { // 定义函数 parses_drawer_messages
+        assert!(matches!( // 断言校验结果
+            DrawerMessage::parse(r#"{"type":"select_channel","pid":"600001859"}"#), // 执行语句
+            Some(DrawerMessage::SelectChannel(pid)) if pid == "600001859" // 构造有值选项
+        )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            DrawerMessage::parse(r#"{"type":"activity"}"#), // 执行语句
+            Some(DrawerMessage::Activity) // 构造有值选项
+        )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            DrawerMessage::parse(r#"{"type":"close"}"#), // 执行语句
+            Some(DrawerMessage::Close) // 构造有值选项
+        )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            DrawerMessage::parse(r#"{"type":"quit"}"#), // 执行语句
+            Some(DrawerMessage::Quit) // 构造有值选项
+        )); // 执行语句
+    } // 结束代码块
 
-    #[test]
-    fn html_contains_catalog_and_initial_pid() {
-        let catalog = ChannelCatalog::bundled().unwrap();
-        let html = build_html(&catalog, "11月28日 周六", Some("600152137")).unwrap();
-        assert!(html.contains("CCTV1"));
-        assert!(html.contains("600152137"));
-        assert!(html.contains("11月28日 周六"));
-        assert!(!html.contains("CCTV风云剧场频道"));
-    }
-}
+    #[test] // 单元测试用例标记
+    fn html_contains_catalog_and_initial_pid() { // 定义函数 html_contains_catalog_and_initial_pid
+        let catalog = ChannelCatalog::bundled().unwrap(); // 绑定变量 catalog
+        let html = build_html(&catalog, "11月28日 周六", Some("600152137")).unwrap(); // 绑定变量 html
+        assert!(html.contains("CCTV1")); // 断言校验结果
+        assert!(html.contains("600152137")); // 断言校验结果
+        assert!(html.contains("11月28日 周六")); // 断言校验结果
+        assert!(!html.contains("CCTV风云剧场频道")); // 断言校验结果
+    } // 结束代码块
+} // 结束代码块

@@ -99,7 +99,7 @@ document.addEventListener("keydown", (event) => {
 </script>
 </body>
 </html>
-"#;
+"#; // 执行语句
 
 const QUALITY_TEMPLATE: &str = r#"<!doctype html>
 <html lang="zh-CN">
@@ -216,78 +216,78 @@ document.addEventListener("keydown", (event) => {
 </script>
 </body>
 </html>
-"#;
+"#; // 执行语句
 
-#[derive(Debug)]
-pub enum ControlsMessage {
-    Quality(String),
-    Windowed,
-    Fullscreen,
-    Exit,
-    Activity,
-    Close,
-}
+#[derive(Debug)] // 派生常用特征实现
+pub enum ControlsMessage { // 定义枚举 ControlsMessage
+    Quality(String), // 调用 Quality
+    Windowed, // 构造或分支 Windowed
+    Fullscreen, // 构造或分支 Fullscreen
+    Exit, // 构造或分支 Exit
+    Activity, // 构造或分支 Activity
+    Close, // 构造或分支 Close
+} // 结束代码块
 
-impl ControlsMessage {
-    pub fn parse(raw: &str) -> Option<Self> {
-        let value: serde_json::Value = serde_json::from_str(raw).ok()?;
-        match value.get("type")?.as_str()? {
-            "quality" => Some(Self::Quality(
-                value.get("definition")?.as_str()?.to_string(),
-            )),
-            "windowed" => Some(Self::Windowed),
-            "fullscreen" => Some(Self::Fullscreen),
-            "exit" => Some(Self::Exit),
-            "activity" => Some(Self::Activity),
-            "close" => Some(Self::Close),
-            _ => None,
-        }
-    }
-}
+impl ControlsMessage { // 实现方法或特征
+    pub fn parse(raw: &str) -> Option<Self> { // 定义公开函数 parse
+        let value: serde_json::Value = serde_json::from_str(raw).ok()?; // 绑定变量 value
+        match value.get("type")?.as_str()? { // 模式匹配分支
+            "quality" => Some(Self::Quality( // 匹配分支处理
+                value.get("definition")?.as_str()?.to_string(), // 执行语句
+            )), // 执行语句
+            "windowed" => Some(Self::Windowed), // 匹配分支处理
+            "fullscreen" => Some(Self::Fullscreen), // 匹配分支处理
+            "exit" => Some(Self::Exit), // 匹配分支处理
+            "activity" => Some(Self::Activity), // 匹配分支处理
+            "close" => Some(Self::Close), // 匹配分支处理
+            _ => None, // 匹配分支处理
+        } // 结束代码块
+    } // 结束代码块
+} // 结束代码块
 
-pub fn build_actions_html() -> &'static str {
-    ACTIONS_TEMPLATE
-}
+pub fn build_actions_html() -> &'static str { // 定义公开函数 build_actions_html
+    ACTIONS_TEMPLATE // 执行语句
+} // 结束代码块
 
-pub fn build_quality_html() -> &'static str {
-    QUALITY_TEMPLATE
-}
+pub fn build_quality_html() -> &'static str { // 定义公开函数 build_quality_html
+    QUALITY_TEMPLATE // 执行语句
+} // 结束代码块
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[cfg(test)] // 仅测试环境编译
+mod tests { // 声明子模块 tests
+    use super::*; // 引入模块 super::*
 
-    #[test]
-    fn parses_control_messages() {
-        assert!(matches!(
-            ControlsMessage::parse(r#"{"type":"quality","definition":"fhd"}"#),
-            Some(ControlsMessage::Quality(value)) if value == "fhd"
-        ));
-        assert!(matches!(
-            ControlsMessage::parse(r#"{"type":"windowed"}"#),
-            Some(ControlsMessage::Windowed)
-        ));
-        assert!(matches!(
-            ControlsMessage::parse(r#"{"type":"fullscreen"}"#),
-            Some(ControlsMessage::Fullscreen)
-        ));
-        assert!(matches!(
-            ControlsMessage::parse(r#"{"type":"exit"}"#),
-            Some(ControlsMessage::Exit)
-        ));
-    }
+    #[test] // 单元测试用例标记
+    fn parses_control_messages() { // 定义函数 parses_control_messages
+        assert!(matches!( // 断言校验结果
+            ControlsMessage::parse(r#"{"type":"quality","definition":"fhd"}"#), // 执行语句
+            Some(ControlsMessage::Quality(value)) if value == "fhd" // 构造有值选项
+        )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            ControlsMessage::parse(r#"{"type":"windowed"}"#), // 执行语句
+            Some(ControlsMessage::Windowed) // 构造有值选项
+        )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            ControlsMessage::parse(r#"{"type":"fullscreen"}"#), // 执行语句
+            Some(ControlsMessage::Fullscreen) // 构造有值选项
+        )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            ControlsMessage::parse(r#"{"type":"exit"}"#), // 执行语句
+            Some(ControlsMessage::Exit) // 构造有值选项
+        )); // 执行语句
+    } // 结束代码块
 
-    #[test]
-    fn html_has_quality_and_window_controls() {
-        let actions = build_actions_html();
-        assert!(actions.contains("缩小"));
-        assert!(actions.contains("全屏"));
-        assert!(actions.contains("退出"));
-        assert!(!actions.contains("qualityOptions"));
+    #[test] // 单元测试用例标记
+    fn html_has_quality_and_window_controls() { // 定义函数 html_has_quality_and_window_controls
+        let actions = build_actions_html(); // 绑定变量 actions
+        assert!(actions.contains("缩小")); // 断言校验结果
+        assert!(actions.contains("全屏")); // 断言校验结果
+        assert!(actions.contains("退出")); // 断言校验结果
+        assert!(!actions.contains("qualityOptions")); // 断言校验结果
 
-        let quality = build_quality_html();
-        assert!(quality.contains("qualityOptions"));
-        assert!(quality.contains("清晰度"));
-        assert!(quality.contains("quality-option"));
-    }
-}
+        let quality = build_quality_html(); // 绑定变量 quality
+        assert!(quality.contains("qualityOptions")); // 断言校验结果
+        assert!(quality.contains("清晰度")); // 断言校验结果
+        assert!(quality.contains("quality-option")); // 断言校验结果
+    } // 结束代码块
+} // 结束代码块

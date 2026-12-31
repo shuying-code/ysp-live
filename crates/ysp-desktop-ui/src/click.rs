@@ -1,270 +1,270 @@
-#[cfg(windows)]
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+#[cfg(windows)] // 条件编译属性
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering}; // 引入模块 std::sync::atomic::
 
-#[cfg(windows)]
-static PENDING_CLICK: AtomicBool = AtomicBool::new(false);
-#[cfg(windows)]
-static CLICK_X: AtomicI32 = AtomicI32::new(0);
-#[cfg(windows)]
-static CLICK_Y: AtomicI32 = AtomicI32::new(0);
+#[cfg(windows)] // 条件编译属性
+static PENDING_CLICK: AtomicBool = AtomicBool::new(false); // 定义静态变量 PENDING_CLICK
+#[cfg(windows)] // 条件编译属性
+static CLICK_X: AtomicI32 = AtomicI32::new(0); // 定义静态变量 CLICK_X
+#[cfg(windows)] // 条件编译属性
+static CLICK_Y: AtomicI32 = AtomicI32::new(0); // 定义静态变量 CLICK_Y
 
-#[cfg(windows)]
-unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) -> isize {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, MSLLHOOKSTRUCT, WM_LBUTTONDOWN,
-    };
+#[cfg(windows)] // 条件编译属性
+unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) -> isize { // 定义函数 mouse_hook
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
+        CallNextHookEx, MSLLHOOKSTRUCT, WM_LBUTTONDOWN, // 构造或分支 CallNextHookEx
+    }; // 结束代码块
 
-    if code >= 0 && wparam == WM_LBUTTONDOWN as usize && lparam != 0 {
-        let info = &*(lparam as *const MSLLHOOKSTRUCT);
-        CLICK_X.store(info.pt.x, Ordering::Relaxed);
-        CLICK_Y.store(info.pt.y, Ordering::Relaxed);
-        PENDING_CLICK.store(true, Ordering::Release);
-    }
-    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
-}
+    if code >= 0 && wparam == WM_LBUTTONDOWN as usize && lparam != 0 { // 条件判断
+        let info = &*(lparam as *const MSLLHOOKSTRUCT); // 绑定变量 info
+        CLICK_X.store(info.pt.x, Ordering::Relaxed); // 执行语句
+        CLICK_Y.store(info.pt.y, Ordering::Relaxed); // 执行语句
+        PENDING_CLICK.store(true, Ordering::Release); // 执行语句
+    } // 结束代码块
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) // 调用 CallNextHookEx
+} // 结束代码块
 
-pub struct ClickWatcher {
-    left_down: bool,
-    last_cursor: Option<(i32, i32)>,
-    #[cfg(windows)]
-    hook: Option<windows_sys::Win32::UI::WindowsAndMessaging::HHOOK>,
-}
+pub struct ClickWatcher { // 定义结构体 ClickWatcher
+    left_down: bool, // 字段/参数 left_down
+    last_cursor: Option<(i32, i32)>, // 字段/参数 last_cursor
+    #[cfg(windows)] // 条件编译属性
+    hook: Option<windows_sys::Win32::UI::WindowsAndMessaging::HHOOK>, // 字段/参数 hook
+} // 结束代码块
 
-impl Default for ClickWatcher {
-    fn default() -> Self {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL};
-            let hook = unsafe {
-                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0)
-            };
-            let hook = if hook.is_null() { None } else { Some(hook) };
-            Self {
-                left_down: false,
-                last_cursor: None,
-                hook,
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            Self {
-                left_down: false,
-                last_cursor: None,
-            }
-        }
-    }
-}
+impl Default for ClickWatcher { // 实现方法或特征
+    fn default() -> Self { // 定义函数 default
+        #[cfg(windows)] // 条件编译属性
+        { // 开始代码块
+            use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL}; // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
+            let hook = unsafe { // 绑定变量 hook
+                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0) // 调用 SetWindowsHookExW
+            }; // 结束代码块
+            let hook = if hook.is_null() { None } else { Some(hook) }; // 绑定变量 hook
+            Self { // 构造或分支 Self
+                left_down: false, // 字段/参数 left_down
+                last_cursor: None, // 字段/参数 last_cursor
+                hook, // 传入或列举 hook
+            } // 结束代码块
+        } // 结束代码块
+        #[cfg(not(windows))] // 条件编译属性
+        { // 开始代码块
+            Self { // 构造或分支 Self
+                left_down: false, // 字段/参数 left_down
+                last_cursor: None, // 字段/参数 last_cursor
+            } // 结束代码块
+        } // 结束代码块
+    } // 结束代码块
+} // 结束代码块
 
-impl ClickWatcher {
-    pub fn new() -> Self {
-        Self::default()
-    }
+impl ClickWatcher { // 实现方法或特征
+    pub fn new() -> Self { // 定义公开函数 new
+        Self::default() // 执行语句
+    } // 结束代码块
 
-    pub fn hook_installed(&self) -> bool {
-        #[cfg(windows)]
-        {
-            self.hook.is_some()
-        }
-        #[cfg(not(windows))]
-        {
-            true
-        }
-    }
+    pub fn hook_installed(&self) -> bool { // 定义公开函数 hook_installed
+        #[cfg(windows)] // 条件编译属性
+        { // 开始代码块
+            self.hook.is_some() // 执行语句
+        } // 结束代码块
+        #[cfg(not(windows))] // 条件编译属性
+        { // 开始代码块
+            true // 布尔常量值
+        } // 结束代码块
+    } // 结束代码块
 
-    /// Returns true when the cursor moved far enough since the previous poll.
-    pub fn moved(&mut self) -> bool {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::Foundation::POINT;
-            use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    /// Returns true when the cursor moved far enough since the previous poll.（中文说明：返回、光标）
+    pub fn moved(&mut self) -> bool { // 定义公开函数 moved
+        #[cfg(windows)] // 条件编译属性
+        { // 开始代码块
+            use windows_sys::Win32::Foundation::POINT; // 引入模块 windows_sys::Win32::Foundation::POINT
+            use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos; // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
 
-            let mut point = POINT::default();
-            if unsafe { GetCursorPos(&mut point) } == 0 {
-                return false;
-            }
-            let current = (point.x, point.y);
-            let moved = self
-                .last_cursor
-                .is_some_and(|(x, y)| (point.x - x).abs() >= 3 || (point.y - y).abs() >= 3);
-            self.last_cursor = Some(current);
-            moved
-        }
-        #[cfg(not(windows))]
-        {
-            false
-        }
-    }
+            let mut point = POINT::default(); // 声明可变变量 point
+            if unsafe { GetCursorPos(&mut point) } == 0 { // 条件判断
+                return false; // 返回结果
+            } // 结束代码块
+            let current = (point.x, point.y); // 绑定变量 current
+            let moved = self // 绑定变量 moved
+                .last_cursor // 调用方法 last_cursor
+                .is_some_and(|(x, y)| (point.x - x).abs() >= 3 || (point.y - y).abs() >= 3); // 调用方法 is_some_and
+            self.last_cursor = Some(current); // 赋值 self.last_cursor
+            moved // 执行语句
+        } // 结束代码块
+        #[cfg(not(windows))] // 条件编译属性
+        { // 开始代码块
+            false // 布尔常量值
+        } // 结束代码块
+    } // 结束代码块
 
-    /// Returns true on a fresh left-button press whose cursor is over a window
-    /// owned by `process_id`.
-    pub fn poll(&mut self, process_id: Option<u32>) -> bool {
-        match process_id {
-            Some(process_id) => self.poll_any(&[process_id]),
-            None => false,
-        }
-    }
+    /// Returns true on a fresh left-button press whose cursor is over a window（中文说明：返回、窗口）
+    /// owned by `process_id`.（中文说明）
+    pub fn poll(&mut self, process_id: Option<u32>) -> bool { // 定义公开函数 poll
+        match process_id { // 模式匹配分支
+            Some(process_id) => self.poll_any(&[process_id]), // 构造有值选项
+            None => false, // 匹配分支处理
+        } // 结束代码块
+    } // 结束代码块
 
-    /// Returns true on a fresh left-button press whose cursor is over a window
-    /// owned by any of `process_ids`. WebView2 content lives in a child window
-    /// owned by msedgewebview2, so ownership is resolved through the root
-    /// ancestor window.
-    pub fn poll_any(&mut self, process_ids: &[u32]) -> bool {
-        #[cfg(windows)]
-        {
-            use windows_sys::Win32::Foundation::POINT;
-            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
-            use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
+    /// Returns true on a fresh left-button press whose cursor is over a window（中文说明：返回、窗口）
+    /// owned by any of `process_ids`. WebView2 content lives in a child window（中文说明：窗口）
+    /// owned by msedgewebview2, so ownership is resolved through the root（中文说明）
+    /// ancestor window.（中文说明：窗口）
+    pub fn poll_any(&mut self, process_ids: &[u32]) -> bool { // 定义公开函数 poll_any
+        #[cfg(windows)] // 条件编译属性
+        { // 开始代码块
+            use windows_sys::Win32::Foundation::POINT; // 引入模块 windows_sys::Win32::Foundation::POINT
+            use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON}; // 引入模块 windows_sys::Win32::UI::Input::Keyboa...
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint}; // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
 
-            let hooked_click = PENDING_CLICK.swap(false, Ordering::AcqRel);
-            let mut point = POINT {
-                x: CLICK_X.load(Ordering::Relaxed),
-                y: CLICK_Y.load(Ordering::Relaxed),
-            };
-            if !hooked_click {
-                if self.hook.is_some() {
-                    return false;
-                }
-                let down = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0;
-                let pressed = down && !self.left_down;
-                self.left_down = down;
-                if !pressed {
-                    return false;
-                }
-                if unsafe { GetCursorPos(&mut point) } == 0 {
-                    return false;
-                }
-            }
+            let hooked_click = PENDING_CLICK.swap(false, Ordering::AcqRel); // 绑定变量 hooked_click
+            let mut point = POINT { // 声明可变变量 point
+                x: CLICK_X.load(Ordering::Relaxed), // 字段/参数 x
+                y: CLICK_Y.load(Ordering::Relaxed), // 字段/参数 y
+            }; // 结束代码块
+            if !hooked_click { // 条件判断
+                if self.hook.is_some() { // 条件判断
+                    return false; // 返回结果
+                } // 结束代码块
+                let down = unsafe { GetAsyncKeyState(VK_LBUTTON as i32) } < 0; // 绑定变量 down
+                let pressed = down && !self.left_down; // 绑定变量 pressed
+                self.left_down = down; // 赋值 self.left_down
+                if !pressed { // 条件判断
+                    return false; // 返回结果
+                } // 结束代码块
+                if unsafe { GetCursorPos(&mut point) } == 0 { // 条件判断
+                    return false; // 返回结果
+                } // 结束代码块
+            } // 结束代码块
 
-            if process_ids.is_empty() {
-                return false;
-            }
-            unsafe {
-                let window = WindowFromPoint(point);
-                if window.is_null() {
-                    return false;
-                }
-                process_ids.contains(&root_window_owner(window))
-            }
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = process_ids;
-            false
-        }
-    }
-}
+            if process_ids.is_empty() { // 条件判断
+                return false; // 返回结果
+            } // 结束代码块
+            unsafe { // 不安全代码块
+                let window = WindowFromPoint(point); // 绑定变量 window
+                if window.is_null() { // 条件判断
+                    return false; // 返回结果
+                } // 结束代码块
+                process_ids.contains(&root_window_owner(window)) // 执行语句
+            } // 结束代码块
+        } // 结束代码块
+        #[cfg(not(windows))] // 条件编译属性
+        { // 开始代码块
+            let _ = process_ids; // 绑定变量 _
+            false // 布尔常量值
+        } // 结束代码块
+    } // 结束代码块
+} // 结束代码块
 
-#[cfg(windows)]
-fn root_window_owner(window: windows_sys::Win32::Foundation::HWND) -> u32 {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetAncestor, GetWindowThreadProcessId, GA_ROOT,
-    };
+#[cfg(windows)] // 条件编译属性
+fn root_window_owner(window: windows_sys::Win32::Foundation::HWND) -> u32 { // 定义函数 root_window_owner
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
+        GetAncestor, GetWindowThreadProcessId, GA_ROOT, // 构造或分支 GetAncestor
+    }; // 结束代码块
 
-    let root = unsafe { GetAncestor(window, GA_ROOT) };
-    if root.is_null() {
-        return 0;
-    }
-    let mut owner = 0u32;
-    unsafe {
-        GetWindowThreadProcessId(root, &mut owner);
-    }
-    owner
-}
+    let root = unsafe { GetAncestor(window, GA_ROOT) }; // 绑定变量 root
+    if root.is_null() { // 条件判断
+        return 0; // 返回结果
+    } // 结束代码块
+    let mut owner = 0u32; // 声明可变变量 owner
+    unsafe { // 不安全代码块
+        GetWindowThreadProcessId(root, &mut owner); // 调用 GetWindowThreadProcessId
+    } // 结束代码块
+    owner // 执行语句
+} // 结束代码块
 
-#[cfg(windows)]
-pub fn cursor_over_process(process_id: Option<u32>) -> bool {
-    match process_id {
-        Some(process_id) => cursor_over_any_process(&[process_id]),
-        None => false,
-    }
-}
+#[cfg(windows)] // 条件编译属性
+pub fn cursor_over_process(process_id: Option<u32>) -> bool { // 定义公开函数 cursor_over_process
+    match process_id { // 模式匹配分支
+        Some(process_id) => cursor_over_any_process(&[process_id]), // 构造有值选项
+        None => false, // 匹配分支处理
+    } // 结束代码块
+} // 结束代码块
 
-#[cfg(windows)]
-pub fn cursor_over_any_process(process_ids: &[u32]) -> bool {
-    use windows_sys::Win32::Foundation::POINT;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint};
+#[cfg(windows)] // 条件编译属性
+pub fn cursor_over_any_process(process_ids: &[u32]) -> bool { // 定义公开函数 cursor_over_any_process
+    use windows_sys::Win32::Foundation::POINT; // 引入模块 windows_sys::Win32::Foundation::POINT
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetCursorPos, WindowFromPoint}; // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
 
-    if process_ids.is_empty() {
-        return false;
-    }
-    let mut point = POINT::default();
-    if unsafe { GetCursorPos(&mut point) } == 0 {
-        return false;
-    }
-    let window = unsafe { WindowFromPoint(point) };
-    if window.is_null() {
-        return false;
-    }
-    process_ids.contains(&root_window_owner(window))
-}
+    if process_ids.is_empty() { // 条件判断
+        return false; // 返回结果
+    } // 结束代码块
+    let mut point = POINT::default(); // 声明可变变量 point
+    if unsafe { GetCursorPos(&mut point) } == 0 { // 条件判断
+        return false; // 返回结果
+    } // 结束代码块
+    let window = unsafe { WindowFromPoint(point) }; // 绑定变量 window
+    if window.is_null() { // 条件判断
+        return false; // 返回结果
+    } // 结束代码块
+    process_ids.contains(&root_window_owner(window)) // 执行语句
+} // 结束代码块
 
-#[cfg(not(windows))]
-pub fn cursor_over_process(_process_id: Option<u32>) -> bool {
-    false
-}
+#[cfg(not(windows))] // 条件编译属性
+pub fn cursor_over_process(_process_id: Option<u32>) -> bool { // 定义公开函数 cursor_over_process
+    false // 布尔常量值
+} // 结束代码块
 
-#[cfg(not(windows))]
-pub fn cursor_over_any_process(_process_ids: &[u32]) -> bool {
-    false
-}
+#[cfg(not(windows))] // 条件编译属性
+pub fn cursor_over_any_process(_process_ids: &[u32]) -> bool { // 定义公开函数 cursor_over_any_process
+    false // 布尔常量值
+} // 结束代码块
 
-#[cfg(windows)]
-pub fn cursor_inside_window(hwnd: isize) -> bool {
-    use windows_sys::Win32::Foundation::{POINT, RECT};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetCursorPos, GetWindowRect, IsWindowVisible,
-    };
+#[cfg(windows)] // 条件编译属性
+pub fn cursor_inside_window(hwnd: isize) -> bool { // 定义公开函数 cursor_inside_window
+    use windows_sys::Win32::Foundation::{POINT, RECT}; // 引入模块 windows_sys::Win32::Foundation::
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
+        GetCursorPos, GetWindowRect, IsWindowVisible, // 构造或分支 GetCursorPos
+    }; // 结束代码块
 
-    if hwnd == 0 {
-        return false;
-    }
-    let window = hwnd as *mut core::ffi::c_void;
-    if unsafe { IsWindowVisible(window) } == 0 {
-        return false;
-    }
-    let mut point = POINT::default();
-    let mut rect = RECT::default();
-    if unsafe { GetCursorPos(&mut point) } == 0 || unsafe { GetWindowRect(window, &mut rect) } == 0
-    {
-        return false;
-    }
-    point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom
-}
+    if hwnd == 0 { // 条件判断
+        return false; // 返回结果
+    } // 结束代码块
+    let window = hwnd as *mut core::ffi::c_void; // 绑定变量 window
+    if unsafe { IsWindowVisible(window) } == 0 { // 条件判断
+        return false; // 返回结果
+    } // 结束代码块
+    let mut point = POINT::default(); // 声明可变变量 point
+    let mut rect = RECT::default(); // 声明可变变量 rect
+    if unsafe { GetCursorPos(&mut point) } == 0 || unsafe { GetWindowRect(window, &mut rect) } == 0 // 条件判断
+    { // 开始代码块
+        return false; // 返回结果
+    } // 结束代码块
+    point.x >= rect.left && point.x < rect.right && point.y >= rect.top && point.y < rect.bottom // 执行语句
+} // 结束代码块
 
-#[cfg(not(windows))]
-pub fn cursor_inside_window(_hwnd: isize) -> bool {
-    false
-}
+#[cfg(not(windows))] // 条件编译属性
+pub fn cursor_inside_window(_hwnd: isize) -> bool { // 定义公开函数 cursor_inside_window
+    false // 布尔常量值
+} // 结束代码块
 
-#[cfg(windows)]
-pub fn foreground_belongs_to(processes: &[u32]) -> bool {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetForegroundWindow, GetWindowThreadProcessId,
-    };
+#[cfg(windows)] // 条件编译属性
+pub fn foreground_belongs_to(processes: &[u32]) -> bool { // 定义公开函数 foreground_belongs_to
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
+        GetForegroundWindow, GetWindowThreadProcessId, // 构造或分支 GetForegroundWindow
+    }; // 结束代码块
 
-    let window = unsafe { GetForegroundWindow() };
-    if window.is_null() {
-        return false;
-    }
-    let mut owner = 0u32;
-    unsafe {
-        GetWindowThreadProcessId(window, &mut owner);
-    }
-    processes.contains(&owner)
-}
+    let window = unsafe { GetForegroundWindow() }; // 绑定变量 window
+    if window.is_null() { // 条件判断
+        return false; // 返回结果
+    } // 结束代码块
+    let mut owner = 0u32; // 声明可变变量 owner
+    unsafe { // 不安全代码块
+        GetWindowThreadProcessId(window, &mut owner); // 调用 GetWindowThreadProcessId
+    } // 结束代码块
+    processes.contains(&owner) // 执行语句
+} // 结束代码块
 
-#[cfg(not(windows))]
-pub fn foreground_belongs_to(_processes: &[u32]) -> bool {
-    false
-}
+#[cfg(not(windows))] // 条件编译属性
+pub fn foreground_belongs_to(_processes: &[u32]) -> bool { // 定义公开函数 foreground_belongs_to
+    false // 布尔常量值
+} // 结束代码块
 
-#[cfg(windows)]
-impl Drop for ClickWatcher {
-    fn drop(&mut self) {
-        if let Some(hook) = self.hook.take() {
-            unsafe {
-                windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook);
-            }
-        }
-    }
-}
+#[cfg(windows)] // 条件编译属性
+impl Drop for ClickWatcher { // 实现方法或特征
+    fn drop(&mut self) { // 定义函数 drop
+        if let Some(hook) = self.hook.take() { // 模式匹配条件分支
+            unsafe { // 不安全代码块
+                windows_sys::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(hook); // 字段/参数 windows_sys
+            } // 结束代码块
+        } // 结束代码块
+    } // 结束代码块
+} // 结束代码块

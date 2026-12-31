@@ -1,70 +1,70 @@
-package com.ysp.live.data
+package com.ysp.live.data // 声明包名
 
-import android.content.Context
-import android.util.Log
-import org.json.JSONArray
+import android.content.Context // 引入依赖 android.content.Context
+import android.util.Log // 引入依赖 android.util.Log
+import org.json.JSONArray // 引入依赖 org.json.JSONArray
 
-enum class ChannelKind {
-    CCTV,
-    SATELLITE,
-    OTHER,
-}
+enum class ChannelKind { // 定义枚举 class
+    CCTV, // 执行语句
+    SATELLITE, // 执行语句
+    OTHER, // 执行语句
+} // 结束代码块
 
-data class Channel(
-    val name: String,
-    val pid: String,
-    val kind: ChannelKind,
-)
+data class Channel( // 定义类 Channel
+    val name: String, // 声明只读变量 name
+    val pid: String, // 声明只读变量 pid
+    val kind: ChannelKind, // 声明只读变量 kind
+) // 结束代码块
 
-object ChannelRepository {
-    const val DEFAULT_PID = "600152137"
-    private val NATIVE_VERIFIED_PIDS = setOf(DEFAULT_PID)
+object ChannelRepository { // 定义单例对象 ChannelRepository
+    const val DEFAULT_PID = "600152137" // 声明只读变量 DEFAULT_PID
+    private val NATIVE_VERIFIED_PIDS = setOf(DEFAULT_PID) // 声明只读变量 NATIVE_VERIFIED_PIDS
 
-    fun supportsNativePlayback(channel: Channel): Boolean =
-        channel.kind == ChannelKind.SATELLITE && channel.pid in NATIVE_VERIFIED_PIDS
+    fun supportsNativePlayback(channel: Channel): Boolean = // 定义函数 supportsNativePlayback
+        channel.kind == ChannelKind.SATELLITE && channel.pid in NATIVE_VERIFIED_PIDS // 执行语句
 
-    fun load(context: Context): List<Channel> {
-        val json = runCatching {
-            context.assets.open("channels.json").bufferedReader().use { it.readText() }
-        }.getOrElse { error ->
-            Log.e("YspLive", "读取频道资产失败", error)
-            return fallbackChannels()
-        }
+    fun load(context: Context): List<Channel> { // 定义函数 load
+        val json = runCatching { // 声明只读变量 json
+            context.assets.open("channels.json").bufferedReader().use { it.readText() } // 执行语句
+        }.getOrElse { error -> // 执行语句
+            Log.e("YspLive", "读取频道资产失败", error) // 执行语句
+            return fallbackChannels() // 返回结果
+        } // 结束代码块
 
-        return runCatching {
-            val array = JSONArray(json)
-            buildList(array.length()) {
-                for (index in 0 until array.length()) {
-                    val item = array.getJSONObject(index)
-                    if (item.optBoolean("isVip") || item.optString("payType") == "880") {
-                        continue
-                    }
+        return runCatching { // 返回结果
+            val array = JSONArray(json) // 声明只读变量 array
+            buildList(array.length()) { // 调用 buildList
+                for (index in 0 until array.length()) { // 遍历循环
+                    val item = array.getJSONObject(index) // 声明只读变量 item
+                    if (item.optBoolean("isVip") || item.optString("payType") == "880") { // 条件判断
+                        continue // 跳过本轮继续循环
+                    } // 结束代码块
 
-                    val rawType = item.optString("channelType")
-                    add(
-                        Channel(
-                            name = item.getString("channelName"),
-                            pid = item.getString("pid"),
-                            kind = when (rawType) {
-                                "yangshi", "cctv" -> ChannelKind.CCTV
-                                "weishi", "satellite" -> ChannelKind.SATELLITE
-                                else -> ChannelKind.OTHER
-                            },
-                        )
-                    )
-                }
-            }
-        }.getOrElse { error ->
-            Log.e("YspLive", "解析频道目录失败", error)
-            fallbackChannels()
-        }
-    }
+                    val rawType = item.optString("channelType") // 声明只读变量 rawType
+                    add( // 调用 add
+                        Channel( // 调用 Channel
+                            name = item.getString("channelName"), // 赋值 name
+                            pid = item.getString("pid"), // 赋值 pid
+                            kind = when (rawType) { // 赋值 kind
+                                "yangshi", "cctv" -> ChannelKind.CCTV // 执行语句
+                                "weishi", "satellite" -> ChannelKind.SATELLITE // 执行语句
+                                else -> ChannelKind.OTHER // 否则分支
+                            }, // 结束代码块
+                        ) // 结束代码块
+                    ) // 结束代码块
+                } // 结束代码块
+            } // 结束代码块
+        }.getOrElse { error -> // 执行语句
+            Log.e("YspLive", "解析频道目录失败", error) // 执行语句
+            fallbackChannels() // 调用 fallbackChannels
+        } // 结束代码块
+    } // 结束代码块
 
-    fun fallbackChannels(): List<Channel> = listOf(
-        Channel("CCTV1", "600001859", ChannelKind.CCTV),
-        Channel("CCTV2", "600001800", ChannelKind.CCTV),
-        Channel("北京卫视", "600002309", ChannelKind.SATELLITE),
-        Channel("天津卫视", DEFAULT_PID, ChannelKind.SATELLITE),
-    )
-}
+    fun fallbackChannels(): List<Channel> = listOf( // 定义函数 fallbackChannels
+        Channel("CCTV1", "600001859", ChannelKind.CCTV), // 调用 Channel
+        Channel("CCTV2", "600001800", ChannelKind.CCTV), // 调用 Channel
+        Channel("北京卫视", "600002309", ChannelKind.SATELLITE), // 调用 Channel
+        Channel("天津卫视", DEFAULT_PID, ChannelKind.SATELLITE), // 调用 Channel
+    ) // 结束代码块
+} // 结束代码块
 
