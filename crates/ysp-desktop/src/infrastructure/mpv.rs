@@ -4,7 +4,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use ysp_core::PlayUrl;
 
-use crate::logging;
+use crate::infrastructure::logging;
 
 const MAX_STUCK_MPV_TRACKED: usize = 8;
 

@@ -2855,7 +2855,7 @@ dependencies = [
 
 [[package]]
 name = "ysp-android-jni"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "jni",
  "ysp-core",
@@ -2863,7 +2863,7 @@ dependencies = [
 
 [[package]]
 name = "ysp-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -2873,7 +2873,7 @@ dependencies = [
 
 [[package]]
 name = "ysp-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde",

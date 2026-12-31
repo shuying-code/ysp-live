@@ -15,15 +15,15 @@ use url::Url;
 use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder};
 use ysp_core::{formats_high_to_low, BridgeEvent, Channel, ChannelCatalog, LiveInfo, StreamFormat};
 
-use crate::click::{
+use crate::domain::transition;
+use crate::infrastructure::logging;
+use crate::infrastructure::mpv::MpvController;
+use crate::interfaces::click::{
     cursor_inside_window, cursor_over_process, foreground_belongs_to, ClickWatcher,
 };
-use crate::controls::{self, ControlsMessage};
-use crate::drawer::{self, DrawerMessage, DrawerState};
-use crate::guide::{self, EpgProgram};
-use crate::logging;
-use crate::mpv::MpvController;
-use crate::transition;
+use crate::interfaces::controls::{self, ControlsMessage};
+use crate::interfaces::drawer::{self, DrawerMessage, DrawerState};
+use crate::interfaces::guide::{self, EpgProgram};
 
 const DEFAULT_START_URL: &str = "https://yangshipin.cn/tv/home?pid=600152137";
 const QUALITY_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -160,7 +160,7 @@ pub fn run() -> Result<()> {
     logging::info(&format!(
         "YSP Live 原型启动；WebView={}；mpv={}",
         if config.visible { "可见" } else { "隐藏" },
-        crate::mpv::locate_mpv()
+        crate::infrastructure::mpv::locate_mpv()
             .map(|path| path.display().to_string())
             .unwrap_or_else(|| "未找到".to_string())
     ));
@@ -182,7 +182,7 @@ pub fn run() -> Result<()> {
     }
 
     let mut mpv = MpvController::new();
-    crate::mpv::assert_mpv_available(&mpv)?;
+    crate::infrastructure::mpv::assert_mpv_available(&mpv)?;
     if mpv.executable().is_none() {
         bail!("mpv unavailable");
     }
@@ -290,7 +290,7 @@ pub fn run() -> Result<()> {
     let builder = WebViewBuilder::new()
         .with_url(&config.start_url)
         .with_autoplay(true)
-        .with_initialization_script(include_str!("../../../assets/auth_bridge.js"))
+        .with_initialization_script(include_str!("../../../../assets/auth_bridge.js"))
         .with_ipc_handler(ipc)
         .with_navigation_handler(|url| is_allowed_auth_navigation(&url))
         .with_permission_handler(|_| PermissionResponse::Deny)
@@ -686,7 +686,7 @@ pub fn run() -> Result<()> {
             foreground_belongs_to(&[std::process::id(), mpv_pid.unwrap_or_default()]);
         let cursor_moved = mouse.moved();
         let cursor_on_video = if flow.mode == PlaybackMode::Official {
-            crate::click::cursor_over_any_process(&[std::process::id()])
+            crate::interfaces::click::cursor_over_any_process(&[std::process::id()])
         } else {
             cursor_over_process(mpv_pid)
         };
@@ -1568,7 +1568,7 @@ fn show_switch_error(message: &str) {
 }
 
 fn dialog_error(title: &str, message: &str) {
-    crate::dialog::show_error(title, message);
+    crate::interfaces::dialog::show_error(title, message);
 }
 
 impl Config {
