@@ -1,7 +1,7 @@
 use serde::{Deserialize, Deserializer, Serialize};
 use std::fmt;
 
-use crate::error::CoreError;
+use crate::domain::error::CoreError;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -110,7 +110,7 @@ impl ChannelCatalog {
     }
 
     pub fn bundled() -> Result<Self, CoreError> {
-        Self::from_json(include_str!("../../../assets/channels.json"))
+        Self::from_json(include_str!("../../../../assets/channels.json"))
     }
 
     pub fn validate(&self) -> Result<(), CoreError> {

@@ -1,14 +1,13 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod click;
-mod controls;
-mod dialog;
-mod drawer;
-mod guide;
-mod logging;
-mod mpv;
-mod transition;
-mod webview_bridge;
+mod application;
+mod domain;
+mod infrastructure;
+mod interfaces;
+
+use application::webview_bridge;
+use infrastructure::logging;
+use interfaces::dialog;
 
 fn main() {
     if let Err(error) = webview_bridge::run() {

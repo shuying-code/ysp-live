@@ -39,7 +39,7 @@ impl Default for ClickWatcher {
                 SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0)
             };
             let hook = if hook.is_null() {
-                crate::logging::warn("安装鼠标钩子失败，回退到轮询检测单击");
+                crate::infrastructure::logging::warn("安装鼠标钩子失败，回退到轮询检测单击");
                 None
             } else {
                 Some(hook)

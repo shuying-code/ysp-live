@@ -4,7 +4,7 @@ use std::fmt;
 use std::time::{Duration, Instant};
 use url::Url;
 
-use crate::error::CoreError;
+use crate::domain::error::CoreError;
 
 pub const DEFAULT_STREAM_REFRESH_AFTER: Duration = Duration::from_secs(2 * 60 * 60);
 const MAX_PLAY_URL_LEN: usize = 8192;

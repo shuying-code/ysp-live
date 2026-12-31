@@ -1,5 +1,5 @@
-use crate::error::CoreError;
-use crate::model::validate_pid;
+use crate::domain::error::CoreError;
+use crate::domain::model::validate_pid;
 
 pub const EPG_BASE: &str = "https://capi.yangshipin.cn/api/yspepg/program/";
 

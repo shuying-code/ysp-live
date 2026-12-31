@@ -94,6 +94,30 @@
 | **JavaScript** | `assets/auth_bridge.js` | 拦截 XHR/fetch、转发 HLS、暂停官方媒体、切台/回退辅助函数 | 只有注入官方页面上下文的脚本才能可靠读取播放器请求；保持零框架、可审查 |
 | **Kotlin DSL / PowerShell / YAML** | `android/*.kts`、`scripts/`、`.github/workflows/` | 构建、原生库校验、JNI 编译、CI/Release | 构建胶水层需要可重复执行，不进入产品业务逻辑 |
 
+### Rust Crate DDD 四层架构
+
+各 Rust crate 统一采用 `interfaces -> application -> domain <- infrastructure` 分层：
+
+```text
+crates/ysp-core/src/
+├── interfaces/       # bridge.rs（桥接协议与流信息）
+├── application/      # epg.rs（节目单 URL 编排）
+├── domain/           # model.rs / error.rs（频道模型与校验规则）
+├── infrastructure/   # 基础设施预留层
+└── lib.rs            # 顶层重导出（保持外部兼容）
+
+crates/ysp-desktop/src/
+├── interfaces/       # controls / drawer / dialog / guide / click
+├── application/      # webview_bridge.rs（隐藏 WebView 与播放流程编排）
+├── domain/           # transition.rs（切台过渡状态）
+├── infrastructure/   # mpv.rs / logging.rs（播放器与日志）
+└── main.rs
+
+crates/ysp-android-jni/src/
+├── interfaces/       # jni_bridge.rs（保留全部 JNI 导出符号）
+└── lib.rs
+```
+
 ### 一句话理解边界
 
 ```text
