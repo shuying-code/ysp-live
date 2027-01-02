@@ -288,6 +288,12 @@ pub struct MpvController { // 定义结构体 MpvController
     stuck: StuckProcessTracker<Child>, // 字段/参数 stuck
 } // 结束代码块
 
+impl Default for MpvController { // 实现默认构造
+    fn default() -> Self { // 定义函数 default
+        Self::new() // 执行语句
+    } // 结束代码块
+} // 结束代码块
+
 impl MpvController { // 实现方法或特征
     pub fn new() -> Self { // 定义公开函数 new
         Self { // 构造或分支 Self

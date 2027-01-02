@@ -576,8 +576,13 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 } // 结束代码块
             } // 结束代码块
             "error" -> { // 执行语句
+                val code = objectValue.optString("code")
                 val message = redactUrls(objectValue.optString("message").take(120)) // 声明只读变量 message
-                if (pageSource == PageSource.CCTV) { // 条件判断
+                if (code == "geo_blocked") {
+                    awaitingChannelStream = false
+                    onStatus(message.ifBlank { "该频道受官方地区限制，当前地区暂不可播" })
+                    onPlaybackError(message.ifBlank { "该频道受官方地区限制，当前地区暂不可播" })
+                } else if (pageSource == PageSource.CCTV) { // 条件判断
                     Log.w(TAG, "忽略央视备选页脚本错误：$message") // 执行语句
                 } else if (awaitingChannelStream) { // 否则若满足条件
                     Log.w(TAG, "忽略切台期间的页面脚本错误：$message") // 执行语句

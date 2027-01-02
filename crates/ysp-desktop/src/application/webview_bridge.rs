@@ -461,9 +461,19 @@ pub fn run() -> Result<()> { // 定义公开函数 run
                     )); // 执行语句
                     if code.as_deref() == Some("geo_blocked") {
                         hide_transition(&transition_window, &mut transition);
-                        fatal_error(&message);
-                        *control_flow = ControlFlow::Exit;
-                        return;
+                        if config.run_seconds.is_some() {
+                            logging::error(&message);
+                            *control_flow = ControlFlow::Exit;
+                            return;
+                        }
+                        if flow.played_any {
+                            show_switch_error(&message);
+                            awaiting_live_info_since = Instant::now();
+                        } else {
+                            fatal_error(&message);
+                            *control_flow = ControlFlow::Exit;
+                            return;
+                        }
                     }
                 } // 结束代码块
                 BridgeEvent::Ignored { .. } => {} // 匹配分支处理
