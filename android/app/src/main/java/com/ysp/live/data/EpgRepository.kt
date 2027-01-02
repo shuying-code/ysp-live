@@ -2,9 +2,13 @@ package com.ysp.live.data // 声明包名
 
 import android.util.Log // 引入依赖 android.util.Log
 import com.ysp.live.NativeCore // 引入依赖 com.ysp.live.NativeCore
+import org.json.JSONArray // 引入依赖 org.json.JSONArray
 import java.io.ByteArrayOutputStream // 引入依赖 java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection // 引入依赖 java.net.HttpURLConnection
 import java.net.URL // 引入依赖 java.net.URL
+import java.text.SimpleDateFormat // 引入依赖 java.text.SimpleDateFormat
+import java.util.Locale // 引入依赖 java.util.Locale
+import java.util.TimeZone // 引入依赖 java.util.TimeZone
 import java.util.concurrent.ConcurrentHashMap // 引入依赖 java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors // 引入依赖 java.util.concurrent.Executors
 
@@ -57,6 +61,12 @@ object EpgRepository { // 定义单例对象 EpgRepository
     } // 结束代码块
 
     private fun fetch(pid: String, date: String): List<EpgProgram> { // 定义函数 fetch
+        if (pid.startsWith("gdtv-")) {
+            return emptyList()
+        }
+        if (pid.startsWith("fengshows-")) {
+            return fetchFengshows(pid.removePrefix("fengshows-"), date)
+        }
         val endpoint = NativeCore.epgUrl(pid, date) // 声明只读变量 endpoint
             ?: error("节目单地址无效") // 执行语句
         val connection = URL(endpoint).openConnection() as HttpURLConnection // 声明只读变量 connection
@@ -95,6 +105,73 @@ object EpgRepository { // 定义单例对象 EpgRepository
             connection.disconnect() // 执行语句
         } // 结束代码块
     } // 结束代码块
+
+    private fun fetchFengshows(liveId: String, date: String): List<EpgProgram> {
+        val validId = liveId.length in 8..64 && liveId.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' || it == '-' }
+        if (!validId) error("凤凰秀频道 ID 无效")
+        val endpoint = "https://api.fengshows.cn/live/$liveId/resources?dir=asc&date=$date&page=1&page_size=99"
+        val connection = URL(endpoint).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "GET"
+            connection.connectTimeout = CONNECT_TIMEOUT_MS
+            connection.readTimeout = READ_TIMEOUT_MS
+            connection.instanceFollowRedirects = true
+            connection.setRequestProperty("Referer", "https://www.fengshows.com/")
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            connection.setRequestProperty("Accept", "application/json")
+            if (connection.responseCode !in 200..299) {
+                error("凤凰秀节目单请求失败：HTTP ${connection.responseCode}")
+            }
+            val body = connection.inputStream.use { input ->
+                val output = ByteArrayOutputStream()
+                val buffer = ByteArray(16 * 1024)
+                var total = 0L
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    total += read
+                    if (total > MAX_RESPONSE_BYTES) error("节目单响应过大")
+                    output.write(buffer, 0, read)
+                }
+                output.toString("UTF-8")
+            }
+            return parseFengshowsPrograms(body)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun parseFengshowsPrograms(json: String): List<EpgProgram> {
+        val array = JSONArray(json)
+        val utcParser = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+        val cstFormatter = SimpleDateFormat("HH:mm", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("Asia/Shanghai")
+        }
+        val entries = ArrayList<Pair<Long, String>>()
+        for (i in 0 until minOf(array.length(), MAX_PROGRAMS)) {
+            val item = array.optJSONObject(i) ?: continue
+            val title = item.optString("title").trim()
+            val eventTime = item.optString("event_time").trim()
+            if (title.isEmpty() || eventTime.length < 19) continue
+            val parsed = runCatching { utcParser.parse(eventTime.substring(0, 19)) }.getOrNull() ?: continue
+            entries += (parsed.time / 1000L) to title
+        }
+        entries.sortBy { it.first }
+        return entries.mapIndexed { idx, (startSec, title) ->
+            val endSec = entries.getOrNull(idx + 1)?.first?.coerceAtLeast(startSec + 60L)
+                ?: (startSec + 3600L)
+            EpgProgram(
+                id = "$startSec-$title",
+                title = title,
+                startTime = startSec,
+                endTime = endSec,
+                startLabel = cstFormatter.format(java.util.Date(startSec * 1000L)),
+                endLabel = cstFormatter.format(java.util.Date(endSec * 1000L)),
+            )
+        }
+    }
 
     private fun parsePrograms(data: ByteArray): List<EpgProgram> { // 定义函数 parsePrograms
         val reader = ProtoReader(data) // 声明只读变量 reader

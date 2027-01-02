@@ -282,6 +282,7 @@ pub struct MpvController { // 定义结构体 MpvController
     executable: Option<PathBuf>, // 字段/参数 executable
     child: Option<Child>, // 字段/参数 child
     ipc_path: Option<String>, // 字段/参数 ipc_path
+    last_referer: Option<String>, // 上一次启动 mpv 使用的 Referer
     sequence: u64, // 字段/参数 sequence
     fullscreen: bool, // 字段/参数 fullscreen
     stuck: StuckProcessTracker<Child>, // 字段/参数 stuck
@@ -293,6 +294,7 @@ impl MpvController { // 实现方法或特征
             executable: locate_mpv(), // 字段/参数 executable
             child: None, // 字段/参数 child
             ipc_path: None, // 字段/参数 ipc_path
+            last_referer: None, // 字段/参数 last_referer
             sequence: 0, // 字段/参数 sequence
             fullscreen: true, // 字段/参数 fullscreen
             stuck: StuckProcessTracker::new(), // 字段/参数 stuck
@@ -330,24 +332,31 @@ impl MpvController { // 实现方法或特征
         } // 结束代码块
     } // 结束代码块
 
-    pub fn play(&mut self, stream: &PlayUrl) -> Result<()> { // 定义公开函数 play
-        // 优先通过 IPC `loadfile` 复用存活的 mpv 进程，避免切台反复销毁/重建 GPU 上下文。
+    pub fn play(&mut self, stream: &PlayUrl, referer: &str) -> Result<()> { // 定义公开函数 play
+        let referer = if referer.trim().is_empty() {
+            "https://yangshipin.cn/"
+        } else {
+            referer.trim()
+        };
+        // 优先通过 IPC `loadfile` 复用存活的 mpv 进程，但跨源切换 Referer 时需要重启。
         if self.is_running() { // 条件判断
-            if let Some(pipe) = self.ipc_path.clone() { // 模式匹配条件分支
-                let payload = build_ipc_command(&["loadfile", stream.as_str(), "replace"], 1); // 绑定变量 payload
-                match send_ipc_payload(&pipe, payload, true, 1, Duration::from_secs(2)) { // 模式匹配分支
-                    Ok(()) => { // 返回成功结果
-                        logging::info(&format!( // 字段/参数 logging
-                            "已通过 IPC 复用 mpv 切台，HLS 主机 {}", // 执行语句
-                            stream.host() // 执行语句
-                        )); // 执行语句
-                        return Ok(()); // 返回结果
-                    } // 结束代码块
-                    Err(error) => { // 返回错误结果
-                        logging::warn(&format!("复用 mpv 切台失败，将优雅重启：{error:#}")); // 字段/参数 logging
+            if self.last_referer.as_deref() == Some(referer) {
+                if let Some(pipe) = self.ipc_path.clone() { // 模式匹配条件分支
+                    let payload = build_ipc_command(&["loadfile", stream.as_str(), "replace"], 1); // 绑定变量 payload
+                    match send_ipc_payload(&pipe, payload, true, 1, Duration::from_secs(2)) { // 模式匹配分支
+                        Ok(()) => { // 返回成功结果
+                            logging::info(&format!( // 字段/参数 logging
+                                "已通过 IPC 复用 mpv 切台，HLS 主机 {}", // 执行语句
+                                stream.host() // 执行语句
+                            )); // 执行语句
+                            return Ok(()); // 返回结果
+                        } // 结束代码块
+                        Err(error) => { // 返回错误结果
+                            logging::warn(&format!("复用 mpv 切台失败，将优雅重启：{error:#}")); // 字段/参数 logging
+                        } // 结束代码块
                     } // 结束代码块
                 } // 结束代码块
-            } // 结束代码块
+            }
             self.stop(); // 调用 stop
         } // 结束代码块
 
@@ -364,6 +373,24 @@ impl MpvController { // 实现方法或特征
             std::process::id(), // 字段/参数 std
             self.sequence // 执行语句
         ); // 执行语句
+
+        let origin = referer.trim_end_matches('/');
+        let header_fields = if referer == "https://yangshipin.cn/" {
+            format!(
+                "--http-header-fields=Referer: {referer}\r\n\
+                 User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+                 AppleWebKit/537.36 (KHTML, like Gecko) \
+                 Chrome/131.0.0.0 Safari/537.36"
+            )
+        } else {
+            format!(
+                "--http-header-fields=Referer: {referer}\r\n\
+                 Origin: {origin}\r\n\
+                 User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
+                 AppleWebKit/537.36 (KHTML, like Gecko) \
+                 Chrome/131.0.0.0 Safari/537.36"
+            )
+        };
 
         let mut command = Command::new(&executable); // 声明可变变量 command
         command // 执行语句
@@ -384,12 +411,7 @@ impl MpvController { // 实现方法或特征
             .arg("--volume=100") // 调用方法 arg
             .arg("--title=YSP Live") // 调用方法 arg
             .arg(format!("--input-ipc-server={ipc_path}")) // 调用方法 arg
-            .arg( // 调用方法 arg
-                "--http-header-fields=Referer: https://yangshipin.cn/\r\n\
-                 User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) \
-                 AppleWebKit/537.36 (KHTML, like Gecko) \
-                 Chrome/131.0.0.0 Safari/537.36", // 执行语句
-            ) // 结束代码块
+            .arg(header_fields) // 调用方法 arg
             .arg(stream.as_str()) // 调用方法 arg
             .stdin(Stdio::null()) // 调用方法 stdin
             .stdout(Stdio::null()) // 调用方法 stdout
@@ -419,6 +441,7 @@ impl MpvController { // 实现方法或特征
 
         self.child = Some(child); // 赋值 self.child
         self.ipc_path = Some(ipc_path); // 赋值 self.ipc_path
+        self.last_referer = Some(referer.to_string()); // 赋值 self.last_referer
         self.fullscreen = true; // 赋值 self.fullscreen
 
         logging::info(&format!( // 字段/参数 logging
@@ -501,6 +524,7 @@ impl MpvController { // 实现方法或特征
     pub fn stop(&mut self) { // 定义公开函数 stop
         let child = self.child.take(); // 绑定变量 child
         let ipc_path = self.ipc_path.take(); // 绑定变量 ipc_path
+        self.last_referer = None;
         if let Some(child) = child { // 模式匹配条件分支
             self.terminate_child(child, ipc_path.as_deref()); // 调用 terminate_child
         } // 结束代码块

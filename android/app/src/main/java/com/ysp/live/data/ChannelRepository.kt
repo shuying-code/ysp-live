@@ -4,9 +4,17 @@ import android.content.Context // 引入依赖 android.content.Context
 import android.util.Log // 引入依赖 android.util.Log
 import org.json.JSONArray // 引入依赖 org.json.JSONArray
 
+enum class ChannelSource { // 定义枚举 ChannelSource
+    YANGSHIPIN, // 执行语句
+    FENGSHOWS, // 执行语句
+    GDTV, // 执行语句
+} // 结束代码块
+
 enum class ChannelKind { // 定义枚举 class
     CCTV, // 执行语句
     SATELLITE, // 执行语句
+    GUANGDONG, // 执行语句
+    PHOENIX, // 执行语句
     OTHER, // 执行语句
 } // 结束代码块
 
@@ -14,6 +22,8 @@ data class Channel( // 定义类 Channel
     val name: String, // 声明只读变量 name
     val pid: String, // 声明只读变量 pid
     val kind: ChannelKind, // 声明只读变量 kind
+    val source: ChannelSource = ChannelSource.YANGSHIPIN, // 声明只读变量 source
+    val pageUrl: String = "https://yangshipin.cn/tv/home?pid=$pid", // 声明只读变量 pageUrl
 ) // 结束代码块
 
 object ChannelRepository { // 定义单例对象 ChannelRepository
@@ -21,7 +31,9 @@ object ChannelRepository { // 定义单例对象 ChannelRepository
     private val NATIVE_VERIFIED_PIDS = setOf(DEFAULT_PID) // 声明只读变量 NATIVE_VERIFIED_PIDS
 
     fun supportsNativePlayback(channel: Channel): Boolean = // 定义函数 supportsNativePlayback
-        channel.kind == ChannelKind.SATELLITE && channel.pid in NATIVE_VERIFIED_PIDS // 执行语句
+        channel.source == ChannelSource.YANGSHIPIN &&
+            channel.kind == ChannelKind.SATELLITE &&
+            channel.pid in NATIVE_VERIFIED_PIDS // 执行语句
 
     fun load(context: Context): List<Channel> { // 定义函数 load
         val json = runCatching { // 声明只读变量 json
@@ -40,16 +52,34 @@ object ChannelRepository { // 定义单例对象 ChannelRepository
                         continue // 跳过本轮继续循环
                     } // 结束代码块
 
-                    val rawType = item.optString("channelType") // 声明只读变量 rawType
+                    val pid = item.getString("pid")
+                    val rawType = item.optString("channelType").lowercase() // 声明只读变量 rawType
+                    val rawSource = item.optString("source").lowercase()
+                    val source = when (rawSource) {
+                        "fengshows", "phoenix" -> ChannelSource.FENGSHOWS
+                        "gdtv", "guangdong" -> ChannelSource.GDTV
+                        else -> when (rawType) {
+                            "fengshows", "phoenix" -> ChannelSource.FENGSHOWS
+                            "gdtv", "guangdong" -> ChannelSource.GDTV
+                            else -> ChannelSource.YANGSHIPIN
+                        }
+                    }
+                    val pageUrl = item.optString("pageUrl").trim().ifEmpty {
+                        "https://yangshipin.cn/tv/home?pid=$pid"
+                    }
                     add( // 调用 add
                         Channel( // 调用 Channel
                             name = item.getString("channelName"), // 赋值 name
-                            pid = item.getString("pid"), // 赋值 pid
+                            pid = pid, // 赋值 pid
                             kind = when (rawType) { // 赋值 kind
                                 "yangshi", "cctv" -> ChannelKind.CCTV // 执行语句
                                 "weishi", "satellite" -> ChannelKind.SATELLITE // 执行语句
+                                "gdtv", "guangdong" -> ChannelKind.GUANGDONG
+                                "fengshows", "phoenix" -> ChannelKind.PHOENIX
                                 else -> ChannelKind.OTHER // 否则分支
                             }, // 结束代码块
+                            source = source,
+                            pageUrl = pageUrl,
                         ) // 结束代码块
                     ) // 结束代码块
                 } // 结束代码块

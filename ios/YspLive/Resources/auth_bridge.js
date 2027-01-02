@@ -63,6 +63,15 @@
 
   function requestedPidFromLocation() { // 定义函数 requestedPidFromLocation
     try { // 异常捕获块
+      var host = String(location.hostname || "").toLowerCase(); // 声明变量 host
+      if (host === "gdtv.cn" || endsWithText(host, ".gdtv.cn")) { // 条件判断
+        var gdMatch = /\/tvChannelDetail\/(\d+)(?:[/?#]|$)/i.exec(location.pathname); // 声明变量 gdMatch
+        return gdMatch ? "gdtv-" + gdMatch[1] : ""; // 返回结果
+      } // 结束代码块
+      if (host === "fengshows.com" || endsWithText(host, ".fengshows.com")) { // 条件判断
+        var fsMatch = /\/live\/([0-9a-fA-F-]{8,64})(?:[/?#]|$)/.exec(location.pathname); // 声明变量 fsMatch
+        return fsMatch ? "fengshows-" + fsMatch[1].toLowerCase() : ""; // 返回结果
+      } // 结束代码块
       var match = /[?&]pid=([^&#]+)/.exec(location.href); // 声明变量 match
       return match ? decodeURIComponent(match[1]) : ""; // 返回结果
     } catch (_) { // 捕获并处理异常
@@ -94,9 +103,247 @@
       host === "cctv.cn" || // 执行语句
       endsWithText(host, ".cctv.cn") || // 调用 endsWithText
       host === "cntv.cn" || // 执行语句
-      endsWithText(host, ".cntv.cn") // 调用 endsWithText
+      endsWithText(host, ".cntv.cn") || // 调用 endsWithText
+      host === "fengshows.com" || // 执行语句
+      endsWithText(host, ".fengshows.com") || // 调用 endsWithText
+      host === "fengshows.cn" || // 执行语句
+      endsWithText(host, ".fengshows.cn") || // 调用 endsWithText
+      host === "gdtv.cn" || // 执行语句
+      endsWithText(host, ".gdtv.cn") || // 调用 endsWithText
+      host === "itouchtv.cn" || // 执行语句
+      endsWithText(host, ".itouchtv.cn") // 调用 endsWithText
     ); // 执行语句
   } // 结束代码块
+
+  function isGdtvPage() {
+    var host = String(location.hostname || "").toLowerCase();
+    return host === "gdtv.cn" || endsWithText(host, ".gdtv.cn");
+  }
+
+  function isFengshowsPage() {
+    var host = String(location.hostname || "").toLowerCase();
+    return host === "fengshows.com" || endsWithText(host, ".fengshows.com");
+  }
+
+  function isFengshowsMediaUrl(url) {
+    try {
+      var parsed = new URL(String(url), location.href);
+      var host = String(parsed.hostname || "").toLowerCase();
+      var lowerPath = String(parsed.pathname || "").toLowerCase();
+      var hostOk =
+        host === "fengshows.com" ||
+        endsWithText(host, ".fengshows.com") ||
+        host === "fengshows.cn" ||
+        endsWithText(host, ".fengshows.cn");
+      return hostOk && (endsWithText(lowerPath, ".flv") || endsWithText(lowerPath, ".m3u8"));
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isGdtvChannelDetailUrl(url) {
+    try {
+      var parsed = new URL(String(url), location.href);
+      var host = String(parsed.hostname || "").toLowerCase();
+      if (!(host === "gdtv.cn" || endsWithText(host, ".gdtv.cn"))) return false;
+      return /\/api\/tv\/v2\/tvChannel\/(\d+)\/?$/.test(parsed.pathname);
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function gdtvChannelIdFromUrl(url) {
+    try {
+      var parsed = new URL(String(url), location.href);
+      var m = /\/api\/tv\/v2\/tvChannel\/(\d+)\/?$/.exec(parsed.pathname);
+      return m ? m[1] : "";
+    } catch (_) {
+      return "";
+    }
+  }
+
+  function isFengshowsAuthUrl(url) {
+    try {
+      var parsed = new URL(String(url), location.href);
+      var host = String(parsed.hostname || "").toLowerCase();
+      return (
+        (host === "fengshows.cn" || endsWithText(host, ".fengshows.cn") ||
+          host === "fengshows.com" || endsWithText(host, ".fengshows.com")) &&
+        /\/hub\/live\/auth-url\/?$/.test(parsed.pathname)
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function isHttpsM3u8(url) {
+    try {
+      var parsed = new URL(String(url), location.href);
+      return (
+        parsed.protocol === "https:" &&
+        endsWithText(String(parsed.pathname || "").toLowerCase(), ".m3u8")
+      );
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function emitLiveInfo(payload) {
+    if (!payload || typeof payload.playurl !== "string" || !payload.playurl) return;
+    var playurl = payload.playurl;
+    var definition = payload.defn == null ? "" : String(payload.defn);
+    var livePid = payload.livepid == null ? "" : String(payload.livepid);
+    if (requestedPid && livePid && livePid !== requestedPid) return;
+    if (playurl === lastUrl && livePid === lastPid && definition === lastDefn) {
+      return;
+    }
+    lastUrl = playurl;
+    lastPid = livePid;
+    lastDefn = definition;
+    captured = true;
+    stopNudge();
+    post({
+      type: "live_info",
+      playurl: playurl,
+      defn: payload.defn || null,
+      livepid: livePid || null,
+      encrypt: payload.encrypt == null ? null : payload.encrypt,
+      formats: Array.isArray(payload.formats) ? payload.formats : [],
+      backupurls: Array.isArray(payload.backupurls) ? payload.backupurls : [],
+    });
+  }
+
+  function reportFengshowsGeoBlocked() {
+    var message = "该频道受官方地区限制，当前地区暂不可播（HTTP 403）";
+    post({
+      type: "playback_error",
+      backup: false,
+      message: message,
+    });
+    if (!captured) {
+      post({
+        type: "error",
+        code: "geo_blocked",
+        message: message,
+      });
+    }
+  }
+
+  function handleGdtvChannelResponse(data, requestUrl) {
+    if (!data || typeof data !== "object") return;
+    var playUrlRaw = data.playUrl;
+    var parsedMap = null;
+    if (typeof playUrlRaw === "string") {
+      parsedMap = parseMaybeJson(playUrlRaw);
+    } else if (playUrlRaw && typeof playUrlRaw === "object") {
+      parsedMap = playUrlRaw;
+    }
+    if (!parsedMap || typeof parsedMap !== "object") return;
+    var order = ["uhd", "4k", "fhd", "hd", "shd", "sd", "ld"];
+    var keys = [];
+    for (var i = 0; i < order.length; i += 1) {
+      if (typeof parsedMap[order[i]] === "string" && isHttpsM3u8(parsedMap[order[i]])) {
+        keys.push(order[i]);
+      }
+    }
+    var extraKeys = Object.keys(parsedMap);
+    for (var j = 0; j < extraKeys.length; j += 1) {
+      var k = extraKeys[j];
+      if (keys.indexOf(k) < 0 && typeof parsedMap[k] === "string" && isHttpsM3u8(parsedMap[k])) {
+        keys.push(k);
+      }
+    }
+    if (!keys.length) return;
+    var labelMap = {
+      uhd: "4K 超高清",
+      "4k": "4K 超高清",
+      fhd: "蓝光 1080P",
+      hd: "高清",
+      shd: "超清 720P",
+      sd: "标清",
+      ld: "流畅",
+    };
+    var primaryKey = keys[0];
+    var primaryUrl = parsedMap[primaryKey];
+    var backupurls = [];
+    var formats = [];
+    for (var m = 0; m < keys.length; m += 1) {
+      var key = keys[m];
+      var candidate = parsedMap[key];
+      if (m > 0 && candidate !== primaryUrl && backupurls.indexOf(candidate) < 0) {
+        backupurls.push(candidate);
+      }
+      formats.push({
+        id: m + 1,
+        fn: key,
+        fnname: labelMap[key.toLowerCase()] || key.toUpperCase(),
+        defnname: labelMap[key.toLowerCase()] || key.toUpperCase(),
+        defnrate: "",
+        encrypt: 0,
+      });
+    }
+    var pk = data.pk != null ? String(data.pk) : gdtvChannelIdFromUrl(requestUrl);
+    var livePid = pk ? "gdtv-" + pk : requestedPidFromLocation();
+    emitLiveInfo({
+      playurl: primaryUrl,
+      defn: primaryKey,
+      livepid: livePid,
+      encrypt: 0,
+      formats: formats,
+      backupurls: backupurls,
+    });
+  }
+
+  function handleFengshowsAuthResponse(data) {
+    if (!data || typeof data !== "object") return;
+    var body = data.data && typeof data.data === "object" ? data.data : data;
+    var liveUrl = body && body.live_url;
+    if (typeof liveUrl !== "string" || !isHttpsM3u8(liveUrl)) return;
+    var livePid = requestedPid || requestedPidFromLocation();
+    emitLiveInfo({
+      playurl: liveUrl,
+      defn: "hd",
+      livepid: livePid,
+      encrypt: 0,
+      formats: [{ id: 1, fn: "hd", fnname: "高清", defnname: "高清", defnrate: "", encrypt: 0 }],
+      backupurls: [],
+    });
+  }
+
+  function handleFengshowsMediaResult(url, status) {
+    if (status === 403) {
+      reportFengshowsGeoBlocked();
+      return;
+    }
+    if (!(status >= 200 && status < 300)) return;
+    try {
+      var parsed = new URL(String(url), location.href);
+      if (parsed.protocol !== "https:") return;
+      var lowerPath = String(parsed.pathname || "").toLowerCase();
+      var isFlv = endsWithText(lowerPath, ".flv");
+      var isM3u8 = endsWithText(lowerPath, ".m3u8");
+      if (!isFlv && !isM3u8) return;
+      var livePid = requestedPid || requestedPidFromLocation();
+      emitLiveInfo({
+        playurl: parsed.href,
+        defn: "hd",
+        livepid: livePid,
+        encrypt: isFlv ? 1 : 0,
+        formats: [{ id: 1, fn: "hd", fnname: "高清", defnname: "高清", defnrate: "", encrypt: isFlv ? 1 : 0 }],
+        backupurls: [],
+      });
+    } catch (_) {}
+  }
+
+  function applyPreferredAudio(video) {
+    if (!video) return;
+    if (window.__yspHostMuted) {
+      video.muted = true;
+      return;
+    }
+    video.muted = false;
+    if (Number(video.volume || 0) === 0) video.volume = 1;
+  }
 
   function post(payload) { // 定义函数 post
     if (!allowedHost()) return; // 条件判断
@@ -233,13 +480,13 @@
 
   function startVideoHeartbeat() { // 定义函数 startVideoHeartbeat
     if (heartbeatTimer) return; // 条件判断
-    if ( // 条件判断
-      !window.webkit || // 执行语句
-      !window.webkit.messageHandlers || // 执行语句
-      !window.webkit.messageHandlers.yspBridge // 执行语句
-    ) { // 执行语句
-      return; // 返回结果
-    } // 结束代码块
+    if (
+      !window.webkit ||
+      !window.webkit.messageHandlers ||
+      !window.webkit.messageHandlers.yspBridge
+    ) {
+      return;
+    }
     heartbeatTimer = window.setInterval(function () { // 赋值 heartbeatTimer
       if (nativeOwnsStream) { // 条件判断
         silenceOfficialPlayback(); // 调用 silenceOfficialPlayback
@@ -307,6 +554,9 @@
     video.style.setProperty("object-fit", "contain", "important"); // 执行语句
     video.style.setProperty("background", "#000", "important"); // 执行语句
     video.controls = false; // 赋值 video.controls
+    if (isFengshowsPage() || isGdtvPage()) {
+      applyPreferredAudio(video);
+    }
     reportVideoSize(video); // 调用 reportVideoSize
     return true; // 返回结果
   } // 结束代码块
@@ -320,33 +570,16 @@
     var body = data.data && typeof data.data === "object" ? data.data : data; // 声明变量 body
     var playurl = body && body.playurl; // 声明变量 playurl
     if (typeof playurl !== "string" || !playurl) return; // 条件判断
-    var definition = body.defn == null ? "" : String(body.defn); // 声明变量 definition
     var livePid = // 声明变量 livePid
       body.livepid == null ? "" : String(body.livepid); // 执行语句
-    if (requestedPid && livePid && livePid !== requestedPid) return; // 条件判断
-    if ( // 条件判断
-      playurl === lastUrl && // 执行语句
-      livePid === lastPid && // 执行语句
-      definition === lastDefn // 执行语句
-    ) { // 执行语句
-      return; // 返回结果
-    } // 结束代码块
-    lastUrl = playurl; // 赋值 lastUrl
-    lastPid = livePid; // 赋值 lastPid
-    lastDefn = definition; // 赋值 lastDefn
-    captured = true; // 赋值 captured
-    stopNudge(); // 调用 stopNudge
-
-    post({ // 调用 post
-      type: "live_info", // 执行语句
-      playurl: playurl, // 执行语句
-      defn: body.defn || null, // 执行语句
-      livepid: livePid || null, // 执行语句
-      encrypt: body.encrypt == null ? null : body.encrypt, // 执行语句
-      formats: simplifyFormats(body.formats), // 执行语句
-      backupurls: backupUrlsFrom(body), // 执行语句
-    }); // 结束代码块
-
+    emitLiveInfo({
+      playurl: playurl,
+      defn: body.defn || null,
+      livepid: livePid || null,
+      encrypt: body.encrypt == null ? null : body.encrypt,
+      formats: simplifyFormats(body.formats),
+      backupurls: backupUrlsFrom(body),
+    });
   } // 结束代码块
 
   function backupUrlsFrom(body) { // 定义函数 backupUrlsFrom
@@ -404,7 +637,8 @@
   var originalSend = XMLHttpRequest.prototype.send; // 声明变量 originalSend
   XMLHttpRequest.prototype.send = function () { // 赋值 XMLHttpRequest.protot...
     var xhr = this; // 声明变量 xhr
-    if (isLiveInfoUrl(xhr.__yspRequestUrl)) { // 条件判断
+    var reqUrl = String(xhr.__yspRequestUrl || "");
+    if (isLiveInfoUrl(reqUrl)) { // 条件判断
       xhr.addEventListener("load", function () { // 执行语句
         try { // 异常捕获块
           if (typeof xhr.responseText !== "string") return; // 条件判断
@@ -412,7 +646,46 @@
           if (data) handlePlayerResponse(data); // 条件判断
         } catch (_) {} // 捕获并处理异常
       }); // 结束代码块
-    } // 结束代码块
+    } else if (isGdtvChannelDetailUrl(reqUrl)) {
+      xhr.addEventListener("load", function () {
+        try {
+          if (typeof xhr.responseText !== "string") return;
+          var data = parseMaybeJson(xhr.responseText);
+          if (data) handleGdtvChannelResponse(data, reqUrl);
+        } catch (_) {}
+      });
+    } else if (isFengshowsAuthUrl(reqUrl)) {
+      xhr.addEventListener("load", function () {
+        try {
+          if (typeof xhr.responseText !== "string") return;
+          var data = parseMaybeJson(xhr.responseText);
+          if (data) handleFengshowsAuthResponse(data);
+        } catch (_) {}
+      });
+    } else if (isFengshowsMediaUrl(reqUrl)) {
+      xhr.addEventListener("readystatechange", function () {
+        try {
+          if (xhr.readyState >= 2 && xhr.status) {
+            handleFengshowsMediaResult(reqUrl, xhr.status);
+          }
+        } catch (_) {}
+      });
+    } else if (isGdtvPage() && isHttpsM3u8(reqUrl)) {
+      xhr.addEventListener("load", function () {
+        try {
+          if (!captured && xhr.status >= 200 && xhr.status < 300) {
+            emitLiveInfo({
+              playurl: new URL(reqUrl, location.href).href,
+              defn: "hd",
+              livepid: requestedPid || requestedPidFromLocation(),
+              encrypt: 0,
+              formats: [{ id: 1, fn: "hd", fnname: "高清", defnname: "高清", defnrate: "", encrypt: 0 }],
+              backupurls: [],
+            });
+          }
+        } catch (_) {}
+      });
+    }
     return originalSend.apply(this, arguments); // 返回结果
   }; // 结束代码块
 
@@ -426,17 +699,41 @@
             ? input.url // 执行语句
             : ""; // 执行语句
       var promise = originalFetch.apply(this, arguments); // 声明变量 promise
-      if (!isLiveInfoUrl(url)) return promise; // 条件判断
+      var wantLiveInfo = isLiveInfoUrl(url);
+      var wantGdtv = isGdtvChannelDetailUrl(url);
+      var wantFsAuth = isFengshowsAuthUrl(url);
+      var wantFsMedia = isFengshowsMediaUrl(url);
+      var wantGdtvM3u8 = isGdtvPage() && isHttpsM3u8(url);
+      if (!wantLiveInfo && !wantGdtv && !wantFsAuth && !wantFsMedia && !wantGdtvM3u8) {
+        return promise; // 条件判断
+      }
 
       return promise.then(function (response) { // 返回结果
         try { // 异常捕获块
-          response // 执行语句
-            .clone() // 执行语句
-            .json() // 执行语句
-            .then(function (data) { // 执行语句
-              handlePlayerResponse(data); // 调用 handlePlayerResponse
-            }) // 结束代码块
-            .catch(function () {}); // 执行语句
+          if (wantFsMedia) {
+            handleFengshowsMediaResult(url, Number(response && response.status || 0));
+          } else if (wantGdtvM3u8) {
+            if (!captured && response && response.ok) {
+              emitLiveInfo({
+                playurl: new URL(url, location.href).href,
+                defn: "hd",
+                livepid: requestedPid || requestedPidFromLocation(),
+                encrypt: 0,
+                formats: [{ id: 1, fn: "hd", fnname: "高清", defnname: "高清", defnrate: "", encrypt: 0 }],
+                backupurls: [],
+              });
+            }
+          } else {
+            response // 执行语句
+              .clone() // 执行语句
+              .json() // 执行语句
+              .then(function (data) { // 执行语句
+                if (wantLiveInfo) handlePlayerResponse(data);
+                else if (wantGdtv) handleGdtvChannelResponse(data, url);
+                else if (wantFsAuth) handleFengshowsAuthResponse(data);
+              }) // 结束代码块
+              .catch(function () {}); // 执行语句
+          }
         } catch (_) {} // 捕获并处理异常
         return response; // 返回结果
       }); // 结束代码块
@@ -461,8 +758,7 @@
     var video = findOfficialVideo(); // 声明变量 video
     if (!video) return; // 条件判断
     try { // 异常捕获块
-      video.muted = false; // 赋值 video.muted
-      video.volume = 1; // 赋值 video.volume
+      applyPreferredAudio(video);
       if (video.paused) { // 条件判断
         var result = video.play(); // 声明变量 result
         if (result && typeof result.catch === "function") result.catch(function () {}); // 条件判断
@@ -659,8 +955,7 @@
           candidate.volume = 0; // 赋值 candidate.volume
         } // 结束代码块
       }); // 结束代码块
-      video.muted = false; // 赋值 video.muted
-      video.volume = 1; // 赋值 video.volume
+      applyPreferredAudio(video);
       if (video.paused) { // 条件判断
         var result = video.play(); // 声明变量 result
         if (result && typeof result.catch === "function") result.catch(function () {}); // 条件判断
@@ -693,8 +988,7 @@
           video.currentTime = Math.max(0, end - 0.35); // 赋值 video.currentTime
         } // 结束代码块
       } // 结束代码块
-      video.muted = false; // 赋值 video.muted
-      video.volume = 1; // 赋值 video.volume
+      applyPreferredAudio(video);
       if (video.paused) { // 条件判断
         var result = video.play(); // 声明变量 result
         if (result && typeof result.catch === "function") result.catch(function () {}); // 条件判断
@@ -753,6 +1047,7 @@
         return; // 返回结果
       } // 结束代码块
       stopNudge(); // 调用 stopNudge
+      if (target.tagName === "VIDEO") applyPreferredAudio(target);
       focusOfficialVideo(false); // 调用 focusOfficialVideo
       var dimensions = reportVideoSize(target, true); // 声明变量 dimensions
       post({ // 调用 post

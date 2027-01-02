@@ -1327,7 +1327,7 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
         } // 结束代码块
         setOfficialPlayerMode(officialPlayerActive) // 调用 setOfficialPlayerMode
         setStatus("正在鉴权 · ${channel.name}") // 调用 setStatus
-        authBridge.load(channel.pid) // 执行语句
+        authBridge.load(channel) // 执行语句
         scheduleCctvFallback(channel) // 调用 scheduleCctvFallback
     } // 结束代码块
 

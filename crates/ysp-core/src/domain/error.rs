@@ -23,7 +23,7 @@ pub enum CoreError { // 定义枚举 CoreError
     #[error("播放地址包含用户凭据")] // 错误提示信息定义
     PlayUrlHasCredentials, // 构造或分支 PlayUrlHasCredentials
 
-    #[error("播放地址不是 HLS(.m3u8)")] // 错误提示信息定义
+    #[error("播放地址不是受支持的直播流(.m3u8/.flv)")] // 错误提示信息定义
     NotHls, // 构造或分支 NotHls
 
     #[error("桥消息缺少字段: {0}")] // 错误提示信息定义

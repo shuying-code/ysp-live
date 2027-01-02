@@ -228,14 +228,16 @@ final class PlaybackController: NSObject, ObservableObject { // 定义类 Playba
             qualityIndex = -1 // 赋值 qualityIndex
         } // 结束代码块
 
-        guard let url = URL(string: "https://yangshipin.cn/tv/home?pid=\(channel.pid)") else { // 前置条件守卫
+        guard let url = channel.resolvedPageURL else { // 前置条件守卫
             isPreparing = false // 赋值 isPreparing
             errorMessage = L10n.t("error.channel_invalid_url") // 赋值 errorMessage
             return // 返回结果
         } // 结束代码块
+        let pageUserAgent = channel.isFengshows ? Self.cctvUserAgent : Self.userAgent
+        webView.customUserAgent = pageUserAgent
         var request = URLRequest(url: url) // 声明变量 request
         request.cachePolicy = .reloadIgnoringLocalCacheData // 赋值 request.cachePolicy
-        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent") // 执行语句
+        request.setValue(pageUserAgent, forHTTPHeaderField: "User-Agent") // 执行语句
         webView.load(request) // 执行语句
 
         authTimeoutTask = Task { [weak self] in // 赋值 authTimeoutTask
@@ -354,7 +356,7 @@ final class PlaybackController: NSObject, ObservableObject { // 定义类 Playba
                 url.user == nil, // 执行语句
                 url.password == nil, // 执行语句
                 url.host?.isEmpty == false, // 执行语句
-                url.path.lowercased().hasSuffix(".m3u8") // 执行语句
+                url.path.lowercased().hasSuffix(".m3u8") || url.path.lowercased().hasSuffix(".flv") // 执行语句
             else { // 否则分支
                 failPlayback( // 调用 failPlayback
                     title: L10n.t("title.stream_failed"), // 执行语句
@@ -384,7 +386,7 @@ final class PlaybackController: NSObject, ObservableObject { // 定义类 Playba
             pendingChannel = nil // 赋值 pendingChannel
             authTimeoutTask?.cancel() // 执行语句
             authTimeoutTask = nil // 赋值 authTimeoutTask
-            if encryption != nil, encryption != 0 { // 条件判断
+            if (encryption != nil && encryption != 0) || url.path.lowercased().hasSuffix(".flv") { // 条件判断
                 logPlayback( // 调用 logPlayback
                     "live_info pid=\(channel.pid) mode=official " + // 执行语句
                     "host=\(url.host ?? "unknown") backups=\(backupUrls.count)" // 执行语句
@@ -909,7 +911,7 @@ final class PlaybackController: NSObject, ObservableObject { // 定义类 Playba
         ) // 结束代码块
 
         let headers: [String: String] = [ // 声明常量 headers
-            "Referer": "https://yangshipin.cn/", // 执行语句
+            "Referer": currentChannel?.refererURL ?? "https://yangshipin.cn/", // 执行语句
             "User-Agent": Self.userAgent // 执行语句
         ] // 结束代码块
         let asset = AVURLAsset( // 声明常量 asset
@@ -1793,7 +1795,11 @@ extension PlaybackController: WKNavigationDelegate { // 定义扩展 PlaybackCon
             "yangshipin.cn", // 执行语句
             "cctv.com", // 执行语句
             "cctv.cn", // 执行语句
-            "cntv.cn" // 执行语句
+            "cntv.cn", // 执行语句
+            "fengshows.com", // 执行语句
+            "fengshows.cn", // 执行语句
+            "gdtv.cn", // 执行语句
+            "itouchtv.cn" // 执行语句
         ].contains { host == $0 || host.hasSuffix(".\($0)") } // 执行语句
     } // 结束代码块
 } // 结束代码块

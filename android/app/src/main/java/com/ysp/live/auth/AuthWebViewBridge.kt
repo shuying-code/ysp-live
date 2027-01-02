@@ -18,6 +18,8 @@ import android.widget.FrameLayout // 引入依赖 android.widget.FrameLayout
 import androidx.webkit.WebViewCompat // 引入依赖 androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature // 引入依赖 androidx.webkit.WebViewFeature
 import com.ysp.live.NativeCore // 引入依赖 com.ysp.live.NativeCore
+import com.ysp.live.data.Channel // 引入依赖 com.ysp.live.data.Channel
+import com.ysp.live.data.ChannelSource // 引入依赖 com.ysp.live.data.ChannelSource
 import org.json.JSONArray // 引入依赖 org.json.JSONArray
 import org.json.JSONObject // 引入依赖 org.json.JSONObject
 import org.json.JSONTokener // 引入依赖 org.json.JSONTokener
@@ -64,6 +66,8 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
     private enum class PageSource { // 定义枚举 class
         NONE, // 执行语句
         YSP, // 执行语句
+        FENGSHOWS, // 执行语句
+        GDTV, // 执行语句
         CCTV, // 执行语句
     } // 结束代码块
 
@@ -136,6 +140,14 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                     } // 结束代码块
                     return // 返回结果
                 } // 结束代码块
+                if (pageSource == PageSource.FENGSHOWS || pageSource == PageSource.GDTV) {
+                    pageReady = true
+                    onStatus("官方直播页已加载")
+                    if (officialPlayerMode) {
+                        resumeOfficialVideo(350, retriesLeft = 10)
+                    }
+                    return
+                }
                 val finishedPid = pidFromUrl(url) // 声明只读变量 finishedPid
                 if ( // 条件判断
                     finishedPid != null && // 执行语句
@@ -187,6 +199,35 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
             } // 结束代码块
         } // 结束代码块
     } // 结束代码块
+
+    fun load(channel: Channel) {
+        if (channel.source == ChannelSource.YANGSHIPIN) {
+            load(channel.pid)
+            return
+        }
+        val targetSource = when (channel.source) {
+            ChannelSource.FENGSHOWS -> PageSource.FENGSHOWS
+            ChannelSource.GDTV -> PageSource.GDTV
+            ChannelSource.YANGSHIPIN -> PageSource.YSP
+        }
+        if (!isAllowedPage(channel.pageUrl)) {
+            onStatus("官方页面地址不在白名单内")
+            return
+        }
+        ++loadGeneration
+        currentPid = channel.pid
+        fallbackUrl = null
+        pageSource = targetSource
+        pageReady = false
+        awaitingChannelStream = true
+        resumeRunnable?.let(webView::removeCallbacks)
+        resumeRunnable = null
+        webView.onResume()
+        pauseOfficialVideo()
+        webView.settings.userAgentString = YSP_USER_AGENT
+        onStatus("正在加载官方直播页")
+        webView.loadUrl(channel.pageUrl)
+    }
 
     fun load(pid: String) { // 定义函数 load
         val generation = ++loadGeneration // 声明只读变量 generation
@@ -437,7 +478,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 } // 结束代码块
             } // 结束代码块
             "live_info" -> { // 执行语句
-                if (pageSource != PageSource.YSP) return // 条件判断
+                if (pageSource == PageSource.CCTV || pageSource == PageSource.NONE) return // 条件判断
                 val url = objectValue.optString("playurl") // 声明只读变量 url
                 if (!isAllowedStreamUrl(url)) { // 条件判断
                     onStatus("官方播放器返回了不受支持的播放地址") // 调用 onStatus
@@ -599,24 +640,44 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
             host == "cctv.cn" || // 执行语句
             host.endsWith(".cctv.cn") || // 执行语句
             host == "cntv.cn" || // 执行语句
-            host.endsWith(".cntv.cn") // 执行语句
+            host.endsWith(".cntv.cn") || // 执行语句
+            host == "fengshows.com" || // 执行语句
+            host.endsWith(".fengshows.com") || // 执行语句
+            host == "fengshows.cn" || // 执行语句
+            host.endsWith(".fengshows.cn") || // 执行语句
+            host == "gdtv.cn" || // 执行语句
+            host.endsWith(".gdtv.cn") || // 执行语句
+            host == "itouchtv.cn" || // 执行语句
+            host.endsWith(".itouchtv.cn") // 执行语句
     }.getOrDefault(false) // 执行语句
 
     private fun isAllowedStreamUrl(raw: String): Boolean { // 定义函数 isAllowedStreamUrl
         if (raw.isBlank() || raw.length > MAX_URL_LENGTH) return false // 条件判断
         val structural = runCatching { // 声明只读变量 structural
             val uri = URI(raw) // 声明只读变量 uri
+            val lowerPath = uri.path.orEmpty().lowercase()
             uri.scheme.equals("https", ignoreCase = true) && // 赋值 uri.scheme.equals("ht...
                 uri.rawUserInfo == null && // 执行语句
                 !uri.host.isNullOrBlank() && // 执行语句
-                uri.path.orEmpty().lowercase().endsWith(".m3u8") // 执行语句
+                (lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".flv")) // 执行语句
         }.getOrDefault(false) // 执行语句
         if (!structural) return false // 条件判断
         return !NativeCore.isNativeLoaded || NativeCore.validatePlayUrl(raw) // 返回结果
     } // 结束代码块
 
     private fun pidFromUrl(raw: String?): String? = runCatching { // 定义函数 pidFromUrl
-        val query = URI(raw).rawQuery ?: return@runCatching null // 声明只读变量 query
+        val uri = URI(raw)
+        val host = uri.host?.lowercase().orEmpty()
+        val path = uri.path.orEmpty()
+        if (host == "gdtv.cn" || host.endsWith(".gdtv.cn")) {
+            val match = Regex("""/tvChannelDetail/(\d+)(?:/|$)""", RegexOption.IGNORE_CASE).find(path)
+            return@runCatching match?.groupValues?.get(1)?.let { "gdtv-$it" }
+        }
+        if (host == "fengshows.com" || host.endsWith(".fengshows.com")) {
+            val match = Regex("""/live/([0-9a-fA-F-]{8,64})(?:/|$)""").find(path)
+            return@runCatching match?.groupValues?.get(1)?.lowercase()?.let { "fengshows-$it" }
+        }
+        val query = uri.rawQuery ?: return@runCatching null // 声明只读变量 query
         query.split('&').firstNotNullOfOrNull { part -> // 执行语句
             val pair = part.split('=', limit = 2) // 声明只读变量 pair
             if (pair.size == 2 && pair[0] == "pid") pair[1] else null // 条件判断

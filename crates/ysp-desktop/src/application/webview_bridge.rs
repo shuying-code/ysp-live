@@ -13,7 +13,10 @@ use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows}; // 引�
 use tao::window::{Fullscreen, Window, WindowBuilder}; // 引入模块 tao::window::
 use url::Url; // 引入模块 url::Url
 use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder}; // 引入模块 wry::
-use ysp_core::{formats_high_to_low, BridgeEvent, Channel, ChannelCatalog, LiveInfo, StreamFormat}; // 引入模块 ysp_core::
+use ysp_core::{
+    formats_high_to_low, is_allowed_official_host, is_yangshipin_pid, BridgeEvent, Channel,
+    ChannelCatalog, ChannelSource, LiveInfo, StreamFormat,
+}; // 引入模块 ysp_core::
 
 use ysp_core::domain::transition; // 引入模块 ysp_core::domain::transition
 use ysp_desktop_mpv::logging; // 引入模块 ysp_desktop_mpv::logging
@@ -375,6 +378,7 @@ pub fn run() -> Result<()> { // 定义公开函数 run
                 BridgeEvent::LiveInfo(info) => { // 匹配分支处理
                     if let Err(error) = handle_live_info( // 模式匹配条件分支
                         info, // 传入或列举 info
+                        &catalog, // 传入频道目录以解析来源 Referer
                         drawer.current_pid.as_deref(), // 执行语句
                         &mut flow, // 执行语句
                         &mut mpv, // 执行语句
@@ -455,6 +459,12 @@ pub fn run() -> Result<()> { // 定义公开函数 run
                         code.as_deref().unwrap_or("-"), // 执行语句
                         message // 执行语句
                     )); // 执行语句
+                    if code.as_deref() == Some("geo_blocked") {
+                        hide_transition(&transition_window, &mut transition);
+                        fatal_error(&message);
+                        *control_flow = ControlFlow::Exit;
+                        return;
+                    }
                 } // 结束代码块
                 BridgeEvent::Ignored { .. } => {} // 匹配分支处理
             } // 结束代码块
@@ -778,9 +788,26 @@ pub fn run() -> Result<()> { // 定义公开函数 run
                 quality_label(&flow, current) // 调用 quality_label
             )); // 执行语句
             if !request_quality_at(&mut flow, current + 1, "mpv 播放失败", &webview) { // 条件判断
-                fatal_error("所有可用清晰度均无法播放"); // 调用 fatal_error
-                *control_flow = ControlFlow::Exit; // 赋值 *control_flow
-                return; // 返回结果
+                let early_exit = flow
+                    .native_started_at
+                    .is_some_and(|started| started.elapsed() < Duration::from_secs(10));
+                if early_exit {
+                    logging::warn("原生 mpv 短期内退出且无更低清晰度，自动回退到官方播放器");
+                    enter_official_mode(
+                        &mut flow,
+                        &mut mpv,
+                        &webview,
+                        ViewContext {
+                            auth_window: &window,
+                            screen,
+                            bridge_visible: config.visible,
+                        },
+                    );
+                } else {
+                    fatal_error("所有可用清晰度均无法播放"); // 调用 fatal_error
+                    *control_flow = ControlFlow::Exit; // 赋值 *control_flow
+                    return; // 返回结果
+                }
             } // 结束代码块
         } // 结束代码块
 
@@ -863,12 +890,17 @@ pub fn run() -> Result<()> { // 定义公开函数 run
 
 fn handle_live_info( // 定义函数 handle_live_info
     info: LiveInfo, // 字段/参数 info
+    catalog: &ChannelCatalog, // 频道目录
     current_pid: Option<&str>, // 字段/参数 current_pid
     flow: &mut QualityFlow, // 字段/参数 flow
     mpv: &mut MpvController, // 字段/参数 mpv
     webview: &WebView, // 字段/参数 webview
     view: ViewContext<'_>, // 字段/参数 view
 ) -> Result<()> { // 执行语句
+    let source = current_pid
+        .and_then(|pid| catalog.find_pid(pid))
+        .map(|channel| channel.source)
+        .unwrap_or(ChannelSource::Yangshipin);
     if let (Some(expected), Some(actual)) = (current_pid, info.live_pid.as_deref()) { // 模式匹配条件分支
         if !actual.is_empty() && expected != actual { // 条件判断
             logging::info(&format!( // 字段/参数 logging
@@ -912,7 +944,7 @@ fn handle_live_info( // 定义函数 handle_live_info
         { // 开始代码块
             flow.index = Some(index); // 赋值 flow.index
         } // 结束代码块
-        return play_info(info, flow, mpv, webview, view); // 返回结果
+        return play_info(info, source, flow, mpv, webview, view); // 返回结果
     } // 结束代码块
 
     if !flow.played_any { // 条件判断
@@ -927,7 +959,7 @@ fn handle_live_info( // 定义函数 handle_live_info
         { // 开始代码块
             return Ok(()); // 返回结果
         } // 结束代码块
-        return play_info(info, flow, mpv, webview, view); // 返回结果
+        return play_info(info, source, flow, mpv, webview, view); // 返回结果
     } // 结束代码块
 
     if let (Some(current), Some(definition)) = ( // 模式匹配条件分支
@@ -941,11 +973,12 @@ fn handle_live_info( // 定义函数 handle_live_info
             return Ok(()); // 返回结果
         } // 结束代码块
     } // 结束代码块
-    play_info(info, flow, mpv, webview, view) // 调用 play_info
+    play_info(info, source, flow, mpv, webview, view) // 调用 play_info
 } // 结束代码块
 
 fn play_info( // 定义函数 play_info
     info: LiveInfo, // 字段/参数 info
+    source: ChannelSource, // 频道来源
     flow: &mut QualityFlow, // 字段/参数 flow
     mpv: &mut MpvController, // 字段/参数 mpv
     webview: &WebView, // 字段/参数 webview
@@ -961,7 +994,7 @@ fn play_info( // 定义函数 play_info
     { // 开始代码块
         flow.index = Some(index); // 赋值 flow.index
     } // 结束代码块
-    if info.encrypted() { // 条件判断
+    if info.encrypted() || info.play_url.is_flv() { // 条件判断
         enter_official_mode(flow, mpv, webview, view); // 调用 enter_official_mode
         return Ok(()); // 返回结果
     } // 结束代码块
@@ -973,7 +1006,7 @@ fn play_info( // 定义函数 play_info
     if !set_official_mode(flow, webview, false) { // 条件判断
         logging::warn("同步原生模式失败，继续启动 mpv"); // 字段/参数 logging
     } // 结束代码块
-    match mpv.play(&info.play_url) { // 模式匹配分支
+    match mpv.play(&info.play_url, source.referer()) { // 模式匹配分支
         Ok(()) => { // 返回成功结果
             if was_official { // 条件判断
                 leave_official_mode(flow, view.auth_window, view.bridge_visible); // 调用 leave_official_mode
@@ -1000,9 +1033,9 @@ fn play_info( // 定义函数 play_info
             if request_quality_at(flow, next, "原生播放启动失败", webview) { // 条件判断
                 Ok(()) // 返回成功结果
             } else { // 否则分支
-                Err(anyhow::anyhow!( // 返回错误结果
-                    "原生播放启动失败且没有更低清晰度：{error:#}" // 执行语句
-                )) // 执行语句
+                logging::warn("原生播放启动失败且无更低清晰度，自动回退到官方播放器");
+                enter_official_mode(flow, mpv, webview, view);
+                Ok(())
             } // 结束代码块
         } // 结束代码块
     } // 结束代码块
@@ -1028,9 +1061,13 @@ fn enter_official_mode( // 定义函数 enter_official_mode
         .index // 调用方法 index
         .map(|index| quality_label(flow, index)) // 映射转换值
         .unwrap_or_default(); // 调用方法 unwrap_or_default
+    let reason = if flow.encrypt.is_some_and(|v| v != 0) {
+        format!("加密频道 encrypt={}", flow.encrypt.unwrap_or(0))
+    } else {
+        "官方播放器频道".to_string()
+    };
     logging::info(&format!( // 字段/参数 logging
-        "使用官方播放器（加密频道 encrypt={}，清晰度 {}）", // 执行语句
-        flow.encrypt.unwrap_or(0), // 执行语句
+        "使用官方播放器（{reason}，清晰度 {}）", // 执行语句
         label // 执行语句
     )); // 执行语句
 } // 结束代码块
@@ -1348,9 +1385,34 @@ fn sync_quality(webview: &WebView, flow: &QualityFlow, last_signature: &mut Stri
 } // 结束代码块
 
 fn pid_from_url(raw: &str) -> Option<String> { // 定义函数 pid_from_url
-    Url::parse(raw) // 执行语句
-        .ok()? // 调用方法 ok
-        .query_pairs() // 调用方法 query_pairs
+    let url = Url::parse(raw).ok()?;
+    let host = url.host_str()?.to_ascii_lowercase();
+    if host == "gdtv.cn" || host.ends_with(".gdtv.cn") {
+        let mut segments = url.path_segments()?;
+        while let Some(seg) = segments.next() {
+            if seg.eq_ignore_ascii_case("tvChannelDetail") {
+                if let Some(id) = segments.next().filter(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())) {
+                    return Some(format!("gdtv-{id}"));
+                }
+            }
+        }
+        return None;
+    }
+    if host == "fengshows.com" || host.ends_with(".fengshows.com") {
+        let mut segments = url.path_segments()?;
+        while let Some(seg) = segments.next() {
+            if seg.eq_ignore_ascii_case("live") {
+                if let Some(id) = segments.next().filter(|s| {
+                    (8..=64).contains(&s.len())
+                        && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')
+                }) {
+                    return Some(format!("fengshows-{}", id.to_ascii_lowercase()));
+                }
+            }
+        }
+        return None;
+    }
+    url.query_pairs() // 调用方法 query_pairs
         .find(|(key, _)| key == "pid") // 调用方法 find
         .map(|(_, value)| value.into_owned()) // 映射转换值
 } // 结束代码块
@@ -1615,8 +1677,14 @@ impl Config { // 实现方法或特征
                 } // 结束代码块
                 "--pid" => { // 匹配分支处理
                     let pid = args.next().context("--pid 需要频道 PID")?; // 绑定变量 pid
-                    ysp_core::validate_pid(&pid)?; // 字段/参数 ysp_core
-                    start_url = format!("https://yangshipin.cn/tv/home?pid={pid}"); // 赋值 start_url
+                    let catalog = ChannelCatalog::bundled()?;
+                    if let Some(channel) = catalog.find_pid(&pid) {
+                        start_url = channel.page_url()?;
+                    } else if is_yangshipin_pid(&pid) {
+                        start_url = format!("https://yangshipin.cn/tv/home?pid={pid}"); // 赋值 start_url
+                    } else {
+                        bail!("找不到 PID 对应的频道: {pid}");
+                    }
                 } // 结束代码块
                 "--url" => { // 匹配分支处理
                     start_url = args.next().context("--url 需要完整地址")?; // 赋值 start_url
@@ -1661,8 +1729,8 @@ fn validate_start_url(raw: &str) -> Result<()> { // 定义函数 validate_start_
         bail!("启动 URL 不能包含用户凭据"); // 立即返回错误
     } // 结束代码块
     let host = url.host_str().context("启动 URL 缺少主机名")?; // 绑定变量 host
-    if !is_allowed_yangshipin_host(host) { // 条件判断
-        bail!("启动 URL 必须位于 yangshipin.cn 域名"); // 立即返回错误
+    if !is_allowed_official_host(host) { // 条件判断
+        bail!("启动 URL 必须位于受支持的官方直播域名"); // 立即返回错误
     } // 结束代码块
     Ok(()) // 返回成功结果
 } // 结束代码块
@@ -1689,15 +1757,7 @@ fn is_allowed_bridge_source(raw: &str) -> bool { // 定义函数 is_allowed_brid
 } // 结束代码块
 
 fn is_allowed_bridge_host(host: &str) -> bool { // 定义函数 is_allowed_bridge_host
-    let host = host.to_ascii_lowercase(); // 绑定变量 host
-    ["yangshipin.cn", "cctv.com", "cctv.cn", "cntv.cn"] // 执行语句
-        .iter() // 调用方法 iter
-        .any(|domain| host == *domain || host.ends_with(&format!(".{domain}"))) // 调用方法 any
-} // 结束代码块
-
-fn is_allowed_yangshipin_host(host: &str) -> bool { // 定义函数 is_allowed_yangshipin_host
-    let host = host.to_ascii_lowercase(); // 绑定变量 host
-    host == "yangshipin.cn" || host.ends_with(".yangshipin.cn") // 执行语句
+    is_allowed_official_host(host) // 执行语句
 } // 结束代码块
 
 fn print_help() { // 定义函数 print_help

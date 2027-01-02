@@ -45,10 +45,37 @@ actor EpgRepository { // 定义Actor EpgRepository
     private var cache: [String: [EpgProgram]] = [:] // 声明变量 cache
 
     func load(pid: String, date: String) async throws -> [EpgProgram] { // 定义函数 load
+        if pid.hasPrefix("gdtv-") {
+            return []
+        }
         let cacheKey = "\(pid)/\(date)" // 声明常量 cacheKey
         if let cached = cache[cacheKey] { // 条件判断
             return cached // 返回结果
         } // 结束代码块
+        if pid.hasPrefix("fengshows-") {
+            let liveId = String(pid.dropFirst("fengshows-".count))
+            guard let url = URL(string: "https://api.fengshows.cn/live/\(liveId)/resources?dir=asc&date=\(date)&page=1&page_size=99") else {
+                throw EpgError.invalidURL
+            }
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 8
+            request.setValue("https://www.fengshows.com/", forHTTPHeaderField: "Referer")
+            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                throw EpgError.invalidResponse
+            }
+            guard (200...299).contains(http.statusCode) else {
+                throw EpgError.httpStatus(http.statusCode)
+            }
+            let programs = try Self.parseFengshowsPrograms(data)
+            if cache.count >= Self.maxCacheEntries {
+                cache.removeAll(keepingCapacity: true)
+            }
+            cache[cacheKey] = programs
+            return programs
+        }
         guard let url = URL(string: "https://capi.yangshipin.cn/api/yspepg/program/\(pid)/\(date)") else { // 前置条件守卫
             throw EpgError.invalidURL // 抛出异常
         } // 结束代码块
@@ -86,6 +113,45 @@ actor EpgRepository { // 定义Actor EpgRepository
         cache[cacheKey] = programs // 赋值 cache[cacheKey]
         return programs // 返回结果
     } // 结束代码块
+
+    private static func parseFengshowsPrograms(_ data: Data) throws -> [EpgProgram] {
+        guard let items = try JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
+            return []
+        }
+        let parser = ISO8601DateFormatter()
+        parser.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fallbackParser = ISO8601DateFormatter()
+        fallbackParser.formatOptions = [.withInternetDateTime]
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "HH:mm"
+
+        var entries: [(Int64, String)] = []
+        for item in items {
+            guard
+                let title = (item["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !title.isEmpty,
+                let eventTime = item["event_time"] as? String,
+                let date = parser.date(from: eventTime) ?? fallbackParser.date(from: eventTime)
+            else { continue }
+            entries.append((Int64(date.timeIntervalSince1970), title))
+        }
+        entries.sort { $0.0 < $1.0 }
+        return entries.enumerated().map { index, entry in
+            let start = entry.0
+            let nextStart = index + 1 < entries.count ? entries[index + 1].0 : (start + 3600)
+            let end = max(nextStart, start + 60)
+            return EpgProgram(
+                id: "\(start)-\(entry.1)",
+                title: entry.1,
+                startTime: start,
+                endTime: end,
+                startLabel: formatter.string(from: Date(timeIntervalSince1970: TimeInterval(start))),
+                endLabel: formatter.string(from: Date(timeIntervalSince1970: TimeInterval(end)))
+            )
+        }
+    }
 } // 结束代码块
 
 enum EpgDate { // 定义枚举 EpgDate

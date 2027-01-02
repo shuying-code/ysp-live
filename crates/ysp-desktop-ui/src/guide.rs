@@ -2,7 +2,7 @@ use anyhow::{bail, Context, Result}; // 引入模块 anyhow::
 use serde::Serialize; // 引入模块 serde::Serialize
 use std::io::Read; // 引入模块 std::io::Read
 use std::time::{Duration, SystemTime, UNIX_EPOCH}; // 引入模块 std::time::
-use ysp_core::program_url; // 引入模块 ysp_core::program_url
+use ysp_core::{fengshows_epg_url, program_url}; // 引入模块 ysp_core::
 
 const EPG_TIMEOUT: Duration = Duration::from_secs(8); // 定义常量 EPG_TIMEOUT
 const MAX_EPG_BYTES: u64 = 2 * 1024 * 1024; // 定义常量 MAX_EPG_BYTES
@@ -43,7 +43,27 @@ pub fn today_label() -> String { // 定义公开函数 today_label
 } // 结束代码块
 
 pub fn fetch_today(pid: &str) -> Result<Vec<EpgProgram>> { // 定义公开函数 fetch_today
+    if pid.starts_with("gdtv-") {
+        return Ok(Vec::new());
+    }
     let date = today_key(); // 绑定变量 date
+    if let Some(url) = fengshows_epg_url(pid, &date)? {
+        let agent = ureq::AgentBuilder::new().timeout(EPG_TIMEOUT).build();
+        let response = agent
+            .get(&url)
+            .set("Referer", "https://www.fengshows.com/")
+            .set("User-Agent", USER_AGENT)
+            .set("Accept", "application/json")
+            .call()
+            .with_context(|| format!("凤凰秀节目单请求失败：HTTP {url}"))?;
+        let mut bytes = Vec::new();
+        response
+            .into_reader()
+            .take(MAX_EPG_BYTES)
+            .read_to_end(&mut bytes)
+            .context("读取凤凰秀节目单响应失败")?;
+        return parse_fengshows_programs(&bytes);
+    }
     let url = program_url(pid, &date)?; // 绑定变量 url
     let agent = ureq::AgentBuilder::new().timeout(EPG_TIMEOUT).build(); // 绑定变量 agent
     let response = agent // 绑定变量 response
@@ -62,6 +82,93 @@ pub fn fetch_today(pid: &str) -> Result<Vec<EpgProgram>> { // 定义公开函数
         .context("读取节目单响应失败")?; // 错误处理与转换
     parse_programs(&bytes) // 调用 parse_programs
 } // 结束代码块
+
+pub fn parse_fengshows_programs(bytes: &[u8]) -> Result<Vec<EpgProgram>> {
+    let value: serde_json::Value =
+        serde_json::from_slice(bytes).context("解析凤凰秀节目单 JSON 失败")?;
+    let Some(items) = value.as_array() else {
+        return Ok(Vec::new());
+    };
+    let mut entries = Vec::new();
+    for item in items {
+        let Some(title) = item.get("title").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let title = title.trim();
+        if title.is_empty() {
+            continue;
+        }
+        let Some(event_time) = item.get("event_time").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+        let Some(start_time) = parse_iso8601_utc(event_time) else {
+            continue;
+        };
+        entries.push((start_time, title.to_string()));
+    }
+    entries.sort_by_key(|(start, _)| *start);
+    let mut programs = Vec::with_capacity(entries.len());
+    for i in 0..entries.len() {
+        let (start_time, ref title) = entries[i];
+        let end_time = entries
+            .get(i + 1)
+            .map(|(next_start, _)| (*next_start).max(start_time + 60))
+            .unwrap_or_else(|| {
+                let day_start = (start_time + 8 * 3600).div_euclid(86_400) * 86_400 - 8 * 3600;
+                let day_end = day_start + 86_400 - 1;
+                (start_time + 3600).min(day_end).max(start_time + 60)
+            });
+        programs.push(EpgProgram {
+            title: title.clone(),
+            start_time,
+            end_time,
+            start_label: format_hhmm(start_time),
+            end_label: format_hhmm(end_time),
+        });
+    }
+    Ok(programs)
+}
+
+fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
+    let y = year - i64::from(month <= 2);
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = (y - era * 400) as u64;
+    let m = month as u64;
+    let d = day as u64;
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe as i64 - 719_468
+}
+
+fn parse_iso8601_utc(input: &str) -> Option<i64> {
+    let s = input.trim();
+    if s.len() < 19 {
+        return None;
+    }
+    let bytes = s.as_bytes();
+    if bytes[4] != b'-' || bytes[7] != b'-' || (bytes[10] != b'T' && bytes[10] != b' ') {
+        return None;
+    }
+    if bytes[13] != b':' || bytes[16] != b':' {
+        return None;
+    }
+    let year: i64 = s[0..4].parse().ok()?;
+    let month: u32 = s[5..7].parse().ok()?;
+    let day: u32 = s[8..10].parse().ok()?;
+    let hour: i64 = s[11..13].parse().ok()?;
+    let min: i64 = s[14..16].parse().ok()?;
+    let sec: i64 = s[17..19].parse().ok()?;
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || !(0..=23).contains(&hour)
+        || !(0..=59).contains(&min)
+        || !(0..=59).contains(&sec)
+    {
+        return None;
+    }
+    let days = days_from_civil(year, month, day);
+    Some(days * 86_400 + hour * 3600 + min * 60 + sec)
+}
 
 pub fn now_secs() -> i64 { // 定义公开函数 now_secs
     SystemTime::now() // 执行语句
@@ -288,4 +395,26 @@ mod tests { // 声明子模块 tests
         assert_eq!(key.len(), 8); // 断言校验结果
         assert!(key.bytes().all(|byte| byte.is_ascii_digit())); // 断言校验结果
     } // 结束代码块
+
+    #[test] // 单元测试用例标记
+    fn parses_fengshows_json_epg() {
+        let json = br#"[
+            {"title":"A","event_time":"2027-01-01T16:00:00.000Z"},
+            {"title":"B","event_time":"2027-01-01T16:57:00.000Z"}
+        ]"#;
+        let programs = parse_fengshows_programs(json).unwrap();
+        assert_eq!(programs.len(), 2);
+        assert_eq!(programs[0].title, "A");
+        assert_eq!(programs[0].start_label, "00:00");
+        assert_eq!(programs[0].end_label, "00:57");
+        assert_eq!(programs[1].start_label, "00:57");
+        assert_eq!(programs[1].end_label, "01:57");
+    }
+
+    #[test] // 单元测试用例标记
+    fn parse_iso8601_utc_matches_known_epoch() {
+        assert_eq!(parse_iso8601_utc("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_iso8601_utc("2027-01-01T16:00:00.000Z"), Some(1_798_819_200));
+        assert_eq!(parse_iso8601_utc("bad"), None);
+    }
 } // 结束代码块

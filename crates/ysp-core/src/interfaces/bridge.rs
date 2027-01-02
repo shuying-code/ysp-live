@@ -15,6 +15,7 @@ pub struct PlayUrl { // 定义结构体 PlayUrl
     raw: String, // 字段/参数 raw
     host: String, // 字段/参数 host
     https: bool, // 字段/参数 https
+    flv: bool, // 是否为 HTTP-FLV 流
 } // 结束代码块
 
 impl PlayUrl { // 实现方法或特征
@@ -41,7 +42,10 @@ impl PlayUrl { // 实现方法或特征
             .filter(|host| !host.is_empty()) // 按条件过滤
             .ok_or(CoreError::MissingHost)? // 错误处理与转换
             .to_ascii_lowercase(); // 调用方法 to_ascii_lowercase
-        if !url.path().to_ascii_lowercase().ends_with(".m3u8") { // 条件判断
+        let lower_path = url.path().to_ascii_lowercase();
+        let is_m3u8 = lower_path.ends_with(".m3u8");
+        let flv = lower_path.ends_with(".flv");
+        if !is_m3u8 && !flv { // 条件判断
             return Err(CoreError::NotHls); // 返回结果
         } // 结束代码块
 
@@ -49,6 +53,7 @@ impl PlayUrl { // 实现方法或特征
             raw: raw.to_string(), // 字段/参数 raw
             host, // 传入或列举 host
             https: scheme == "https", // 字段/参数 https
+            flv, // 传入或列举 flv
         }) // 结束代码块
     } // 结束代码块
 
@@ -62,6 +67,10 @@ impl PlayUrl { // 实现方法或特征
 
     pub fn is_https(&self) -> bool { // 定义公开函数 is_https
         self.https // 执行语句
+    } // 结束代码块
+
+    pub fn is_flv(&self) -> bool { // 定义公开函数 is_flv
+        self.flv // 执行语句
     } // 结束代码块
 } // 结束代码块
 
@@ -434,6 +443,15 @@ mod tests { // 声明子模块 tests
             PlayUrl::parse("http://example.com/channel.m3u8"), // 执行语句
             Err(CoreError::UnsupportedScheme(scheme)) if scheme == "http" // 返回错误结果
         )); // 执行语句
+        assert!(matches!( // 断言校验结果
+            PlayUrl::parse("http://example.com/channel.flv"), // 执行语句
+            Err(CoreError::UnsupportedScheme(scheme)) if scheme == "http" // 返回错误结果
+        )); // 执行语句
+        let flv_url = PlayUrl::parse("https://tlive.fengshows.com/live/0701pin48.flv?txSecret=abc&txTime=123").unwrap();
+        assert!(flv_url.is_flv());
+        assert!(flv_url.is_https());
+        let hls_url = PlayUrl::parse("https://tcdn.itouchtv.cn/live/nfws.m3u8?t_token=abc").unwrap();
+        assert!(!hls_url.is_flv());
         assert!(matches!( // 断言校验结果
             PlayUrl::parse("https://user:secret@example.com/channel.m3u8"), // 执行语句
             Err(CoreError::PlayUrlHasCredentials) // 返回错误结果
