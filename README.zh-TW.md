@@ -64,6 +64,25 @@ auth_bridge.js ──► ysp-core (interfaces -> application -> domain <- infras
                       └── iOS SwiftUI (WKWebView / AVPlayer)
 ```
 
+### 為什麼按 Crate（套件）劃分 —— Cargo Workspace 多 Crate 並行
+
+Cargo 的並行排程與增量快取單位是 **Crate**（而非單一 `.rs` 檔案）。單 Crate 架構下，前端檢查只能單執行緒執行，任一改動都會重編整個 Crate。改採扁平寬 DAG 的 **Cargo Workspace** 後，上游 Crate 一旦輸出 `.rmeta` 中繼資料，下游 Crate 即可立即並行編譯（不必等待上游完成 LLVM 程式碼產生）。搭配 `default-members`、`[target.'cfg(...)'.dependencies]` 與分層組態（`[profile.dev]` 的 `debug = "line-tables-only"` 與相依 `opt-level = 1`、`[profile.release-fast]`、`[profile.release]` 的 `lto = "thin"` 即 thin LTO），可獲得最高的建置效率回報。
+
+舊版 3-Crate 佈局中約 81% 的 Rust 程式碼集中在 `ysp-desktop`（62 KB 的 `webview_bridge.rs` 同時耦合了 `mpv` IPC、Win32 浮層 UI 與 `wry`/`tao` WebView2），且缺少 `default-members` 導致桌面建置會白白編譯 Android 的 `ysp-android-jni` `cdylib`。現行 5-Crate 劃分（`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`）：
+
+| 層級 / Crate | 隔離的重相依或解耦邊界 | 直接效益 |
+|---|---|---|
+| `crates/ysp-core` | 共用頻道種子、EPG 解析、橋協議與 URL 校驗，並下沉切台狀態機 `transition.rs`；零 UI / WebView / JNI 相依 | 約 1 秒輸出 `.rmeta`，同時驅動桌面與 Android |
+| `crates/ysp-desktop-mpv` | 隔離 `mpv` 行程生命週期、Win32 JobObject、命名管道 JSON IPC 與脫敏日誌；零 `wry` / `tao` / `ureq` | 與 `ysp-desktop-ui` 完全解耦並並行編譯 |
+| `crates/ysp-desktop-ui` | 隔離浮層控制項、頻道抽屜、EPG 節目單、點擊穿透與錯誤對話框；零 `mpv` 相依 | 與 `ysp-desktop-mpv` 並行編譯 |
+| `crates/ysp-desktop`（bin: `ysp-desktop`） | 精簡的隱藏 WebView2（`tao` / `wry`）鑑權橋宿主，協調 `ysp-desktop-mpv` 與 `ysp-desktop-ui` | 縮減重型 WebView2 宿主，降低連結與重編成本 |
+| `crates/ysp-android-jni`（cdylib: `ysp_core_android` → `libysp_core_android.so`） | 獨立的 Android `NativeCore` JNI 門面 `cdylib` | 日常桌面建置透過 `default-members` 跳過，且 `build-android-rust.ps1`、`build-desktop.ps1`、`check.ps1` 與 Gradle 維持零改動相容 |
+
+**增量與跨平台建置效益**：
+- 修改浮層 UI（`ysp-desktop-ui`）不會重新編譯 `mpv` IPC 或 WebView2 繫結。
+- `cargo test -p ysp-core` / `cargo test -p ysp-desktop-mpv` 可在無頭環境約 1 秒完成。
+- 桌面 `default-members` 會自動跳過 Android JNI `cdylib`（`ysp-android-jni`）編譯。
+
 ---
 
 ## 前端與用戶端概覽

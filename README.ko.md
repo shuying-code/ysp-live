@@ -45,6 +45,25 @@
 
 **5-Crate 병렬 Cargo Workspace & DDD 4계층**: `ysp-core`, `ysp-desktop-mpv`, `ysp-desktop-ui`, `ysp-desktop`, `ysp-android-jni`, `android/`, `ios/`, `assets/`, `docs/`, `scripts/`, `.github/workflows/release.yml`.
 
+### 왜 Crate 단위로 나누는가 — Cargo Workspace 멀티 Crate 병렬 빌드
+
+Cargo의 병렬 실행 및 증분 캐시 단위는 개별 `.rs` 파일이 아닌 **Crate**입니다. 단일 Crate에서는 프런트엔드 검사가 단일 스레드로 실행되고 한 곳만 수정해도 Crate 전체가 재빌드됩니다. 넓고 평탄한 DAG 형태의 **Cargo Workspace**에서는 상위 Crate가 `.rmeta` 메타데이터를 출력하는 즉시(LLVM 코드 생성을 기다리지 않고) 하위 Crate들이 병렬 컴파일됩니다. 여기에 `default-members`, `[target.'cfg(...)'.dependencies]`, 단계별 프로필(`[profile.dev]`의 `debug = "line-tables-only"` 및 의존성 `opt-level = 1`, `[profile.release-fast]`, `[profile.release]`의 `lto = "thin"` / thin LTO)을 결합해 가장 높은 빌드 효율을 얻습니다.
+
+기존 3-Crate 구조에서는 Rust 코드의 약 81%가 `ysp-desktop`에 몰려 있었고(62 KB `webview_bridge.rs`가 `mpv` IPC, Win32 오버레이 UI, `wry`/`tao` WebView2를 강결합), `default-members` 부재로 데스크톱 빌드 시 Android용 `ysp-android-jni` `cdylib`까지 불필요하게 컴파일되었습니다. 현재 5-Crate 분할(`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`):
+
+| 계층 / Crate | 분리된 무거운 의존성 / 디커플링 경계 | 직접적 이점 |
+|---|---|---|
+| `crates/ysp-core` | 채널 시드, EPG 파싱, 브리지 프로토콜/URL 검증, 채널 전환 상태 머신 `transition.rs` (UI / WebView / JNI 의존성 제로) | 약 1초 만에 `.rmeta`를 출력하며 데스크톱·Android 공용 구동 |
+| `crates/ysp-desktop-mpv` | `mpv` 프로세스 수명주기, Win32 JobObject, 네임드 파이프 JSON IPC, 마스킹 로깅 분리 (`wry` / `tao` / `ureq` 제로) | `ysp-desktop-ui`와 병렬 컴파일 가능 |
+| `crates/ysp-desktop-ui` | 오버레이 컨트롤, 채널 드로어, EPG 가이드, 클릭스루 및 오류 대화상자 분리 (`mpv` 의존성 제로) | `ysp-desktop-mpv`와 병렬 컴파일 가능 |
+| `crates/ysp-desktop` (bin: `ysp-desktop`) | `ysp-desktop-mpv`와 `ysp-desktop-ui`를 조율하는 얇은 숨김 WebView2(`tao`/`wry`) 인증 브리지 호스트 | 무거운 WebView2 호스트를 축소해 재링크 비용 절감 |
+| `crates/ysp-android-jni` (cdylib: `ysp_core_android` → `libysp_core_android.so`) | 독립 Android `NativeCore` JNI 파사드 `cdylib` | `default-members`로 데스크톱 빌드에서 건너뛰며 `build-android-rust.ps1`, `build-desktop.ps1`, `check.ps1`, Gradle 무변경 호환 |
+
+**증분 및 크로스 플랫폼 빌드 이점**:
+- 오버레이 UI(`ysp-desktop-ui`) 수정 시 `mpv` IPC나 WebView2 바인딩을 재컴파일하지 않습니다.
+- `cargo test -p ysp-core` / `cargo test -p ysp-desktop-mpv`가 헤드리스 환경에서 약 1초 만에 실행됩니다.
+- 데스크톱 `default-members` 설정으로 Android JNI `cdylib`(`ysp-android-jni`) 빌드를 건너뜁니다.
+
 ---
 
 ## 빌드 및 배포

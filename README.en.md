@@ -85,6 +85,25 @@ crates/ysp-core (interfaces -> application -> domain <- infrastructure)
 
 See [docs/LANGUAGE_AND_MODULES.md](docs/LANGUAGE_AND_MODULES.md) and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
+### Why Split by Crate — Cargo Workspace Multi-Crate Parallelism
+
+Cargo's concurrency and incremental-cache unit is the **Crate** (not individual `.rs` files). In a single crate, front-end checks run single-threaded and any edit rebuilds the entire crate. With a wide, flat DAG **Cargo Workspace**, downstream crates start compiling in parallel as soon as upstream `.rmeta` metadata is emitted (without waiting for LLVM codegen). Combined with `default-members`, `[target.'cfg(...)'.dependencies]`, and tiered profiles (`[profile.dev]` with `debug = "line-tables-only"` and `opt-level = 1` deps, `[profile.release-fast]`, and `[profile.release]` with `lto = "thin"` / thin LTO), this delivers the highest build-speed ROI.
+
+In the legacy 3-crate layout, ~81% of the Rust code sat inside `ysp-desktop` (including a 62 KB `webview_bridge.rs` coupling `mpv` IPC, Win32 overlay UI, and `wry`/`tao` WebView2), and the missing `default-members` caused desktop builds to wastefully compile Android's `ysp-android-jni` `cdylib`. The current 5-crate split (`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`) resolves this cleanly:
+
+| Layer / Crate | Isolated heavy deps or decoupling boundary | Direct benefit |
+|---|---|---|
+| `crates/ysp-core` | Shared channel seed, EPG parsing, bridge protocol & URL validation, plus sunken channel-switch state machine `transition.rs`; zero UI / WebView / JNI deps | Emits `.rmeta` in ~1s and powers both desktop and Android |
+| `crates/ysp-desktop-mpv` | Isolates `mpv` process lifecycle, Win32 JobObject, named-pipe JSON IPC, and sanitized logging; zero `wry` / `tao` / `ureq` | Decoupled from UI and compiles in parallel with `ysp-desktop-ui` |
+| `crates/ysp-desktop-ui` | Isolates overlay controls, channel drawer, EPG guide, click-through & error dialogs; zero `mpv` deps | Compiles in parallel with `ysp-desktop-mpv`; UI edits skip `mpv` |
+| `crates/ysp-desktop` (bin: `ysp-desktop`) | Thin hidden WebView2 (`tao` / `wry`) auth bridge host coordinating `ysp-desktop-mpv` & `ysp-desktop-ui` | Keeps the heavy WebView2 host small and fast to relink |
+| `crates/ysp-android-jni` (cdylib: `ysp_core_android` → `libysp_core_android.so`) | Standalone Android `NativeCore` JNI facade `cdylib` | Skipped during routine desktop builds via `default-members`, keeping `build-android-rust.ps1`, `build-desktop.ps1`, `check.ps1`, and Gradle zero-change compatible |
+
+**Incremental & cross-platform build wins**:
+- Editing overlay UI (`ysp-desktop-ui`) does NOT recompile `mpv` IPC (`ysp-desktop-mpv`) or WebView2 bindings.
+- `cargo test -p ysp-core` and `cargo test -p ysp-desktop-mpv` run headless in ~1s.
+- Desktop `default-members` skips building the Android JNI `cdylib` (`ysp-android-jni`).
+
 ---
 
 ## Frontend & Client Overview

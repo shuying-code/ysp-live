@@ -125,6 +125,25 @@ Rust/Kotlin/Swift 再次校验：HTTPS、host、.m3u8、非空
 
 完整的模块职责、依赖方向与架构边界见 [docs/LANGUAGE_AND_MODULES.md](docs/LANGUAGE_AND_MODULES.md) 与 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
+### 为什么按 Crate（包）划分 —— Cargo Workspace 多 Crate 并行
+
+Cargo 的并发调度与增量缓存单位是 **Crate**（而非单个 `.rs` 文件）。单 Crate 结构下，类型检查与前端分析只能单线程执行，任意一处改动都会触发整个 Crate 重编。改为扁平宽 DAG 的 **Cargo Workspace** 后，上游 Crate 一旦生成 `.rmeta` 元数据，下游多个 Crate 即可立即并行编译（无需等待上游完成耗时的 LLVM 代码生成）。配合 `default-members`、`[target.'cfg(...)'.dependencies]` 以及分层编译配置（`[profile.dev]` 的 `debug = "line-tables-only"` 与依赖 `opt-level = 1`、`[profile.release-fast]`、以及 `[profile.release]` 的 `lto = "thin"` 即 thin LTO），可以用最低改动成本获得最高编译与迭代收益。
+
+`ysp-live` 旧版 3-Crate 布局中约 81% 的 Rust 代码堆积在 `ysp-desktop` 内（仅 62 KB 的 `webview_bridge.rs` 就同时耦合了 `mpv` IPC、Win32 浮层 UI 与 `wry`/`tao` WebView2），且缺少 `default-members` 导致桌面构建会无谓编译 Android 的 `ysp-android-jni` `cdylib`。当前 5-Crate 划分（`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`）如下：
+
+| 层级 / Crate | 隔离的重依赖或解耦边界 | 直接收益 |
+|---|---|---|
+| `crates/ysp-core` | 共享频道种子、EPG 解析、桥协议与 URL 校验，并下沉切台状态机 `transition.rs`；零 UI / WebView / JNI 依赖 | 约 1 秒内输出 `.rmeta`，同时支撑桌面端与 Android |
+| `crates/ysp-desktop-mpv` | 隔离 `mpv` 进程生命周期、Win32 JobObject、命名管道 JSON IPC 与脱敏日志；零 `wry` / `tao` / `ureq` | 与 `ysp-desktop-ui` 完全解耦并可并行编译 |
+| `crates/ysp-desktop-ui` | 隔离浮层控件、频道抽屉、EPG 节目单、点击穿透与错误对话框；零 `mpv` 依赖 | 与 `ysp-desktop-mpv` 并行编译，修改 UI 不动底层播放 |
+| `crates/ysp-desktop`（bin: `ysp-desktop`） | 保持为精简的隐藏 WebView2（`tao` / `wry`）鉴权桥宿主，编排 `ysp-desktop-mpv` 与 `ysp-desktop-ui` | 缩小重型 WebView2 宿主体积，降低链接与重编成本 |
+| `crates/ysp-android-jni`（cdylib: `ysp_core_android` → `libysp_core_android.so`） | 独立的 Android `NativeCore` JNI 门面 `cdylib` | 日常桌面构建通过 `default-members` 直接跳过，同时保持 `build-android-rust.ps1`、`build-desktop.ps1`、`check.ps1` 与 Gradle 零改动兼容 |
+
+**增量与跨平台构建收益**：
+- 修改浮层 UI（`ysp-desktop-ui`）不会重新编译 `mpv` IPC（`ysp-desktop-mpv`）或 WebView2 绑定代码。
+- 执行 `cargo test -p ysp-core` 或 `cargo test -p ysp-desktop-mpv` 可在无窗口环境约 1 秒内跑完核心与 IPC 测试。
+- 桌面构建受 `default-members` 控制，默认跳过 Android JNI `cdylib`（`ysp-android-jni`）编译。
+
 ---
 
 ## 前端与客户端概览

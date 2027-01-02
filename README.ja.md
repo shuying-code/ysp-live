@@ -48,6 +48,25 @@
 
 **5-Crate 並列 Cargo Workspace & DDD 4層アーキテクチャ**：`ysp-core`、`ysp-desktop-mpv`、`ysp-desktop-ui`、`ysp-desktop`、`ysp-android-jni`、および `android/`（Kotlin）、`ios/`（Swift）、`assets/auth_bridge.js`。
 
+### なぜ Crate 単位で分割するのか —— Cargo Workspace マルチ Crate 並列ビルド
+
+Cargo の並列実行とインクリメンタルキャッシュの単位は **Crate**（個別の `.rs` ファイルではない）です。単一 Crate ではフロントエンド解析がシングルスレッドで走り、1 箇所の編集で Crate 全体が再ビルドされます。広くフラットな DAG の **Cargo Workspace** に分割すると、上流 Crate が `.rmeta` メタデータを出力した時点で（LLVM コード生成の完了を待たずに）下流 Crate を並列コンパイルできます。さらに `default-members`、`[target.'cfg(...)'.dependencies]`、および段階的プロファイル（`[profile.dev]` の `debug = "line-tables-only"` と依存 `opt-level = 1`、`[profile.release-fast]`、`[profile.release]` の `lto = "thin"` / thin LTO）を組み合わせることで、最も高い投資対効果でビルド時間を短縮できます。
+
+旧 3-Crate 構成では Rust コードの約 81% が `ysp-desktop` に集中し（62 KB の `webview_bridge.rs` が `mpv` IPC・Win32 オーバーレイ UI・`wry`/`tao` WebView2 を密結合）、`default-members` 未設定のためデスクトップビルドでも Android 用 `ysp-android-jni` `cdylib` を無駄にコンパイルしていました。現行の 5-Crate 構成（`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`）：
+
+| レイヤー / Crate | 分離された重い依存 / 疎結合境界 | 直接的な効果 |
+|---|---|---|
+| `crates/ysp-core` | チャンネル種データ、EPG 解析、ブリッジ規約・URL 検証、および切替状態機械 `transition.rs` を集約（UI / WebView / JNI 依存ゼロ） | 約 1 秒で `.rmeta` を出力し、デスクトップと Android の両方を駆動 |
+| `crates/ysp-desktop-mpv` | `mpv` プロセス管理、Win32 JobObject、名前付きパイプ JSON IPC、サニタイズ済みログを分離（`wry` / `tao` / `ureq` ゼロ） | `ysp-desktop-ui` と並列コンパイル可能 |
+| `crates/ysp-desktop-ui` | オーバーレイ UI、チャンネルドロワー、EPG ガイド、クリックスルー・エラーダイアログを分離（`mpv` 依存ゼロ） | `ysp-desktop-mpv` と並列コンパイル可能 |
+| `crates/ysp-desktop`（bin: `ysp-desktop`） | 薄い隠し WebView2（`tao` / `wry`）認証ブリッジホストとして `ysp-desktop-mpv` と `ysp-desktop-ui` を調停 | 重い WebView2 ホストを軽量化し再リンクを高速化 |
+| `crates/ysp-android-jni`（cdylib: `ysp_core_android` → `libysp_core_android.so`） | 独立した Android `NativeCore` JNI ファサード `cdylib` | 通常のデスクトップビルドでは `default-members` でスキップしつつ、`build-android-rust.ps1`、`build-desktop.ps1`、`check.ps1`、Gradle を変更なしで維持 |
+
+**インクリメンタル / クロスプラットフォームの利点**：
+- オーバーレイ UI（`ysp-desktop-ui`）を編集しても `mpv` IPC や WebView2 バインディングは再コンパイルされません。
+- `cargo test -p ysp-core` / `cargo test -p ysp-desktop-mpv` はヘッドレス環境で約 1 秒で完了します。
+- デスクトップ側の `default-members` により Android JNI `cdylib`（`ysp-android-jni`）のコンパイルがスキップされます。
+
 ---
 
 ## 対応プラットフォーム
