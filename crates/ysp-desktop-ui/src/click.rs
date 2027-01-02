@@ -23,6 +23,7 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam) // 调用 CallNextHookEx
 } // 结束代码块
 
+#[cfg_attr(not(windows), derive(Default))]
 pub struct ClickWatcher { // 定义结构体 ClickWatcher
     #[cfg(windows)]
     left_down: bool, // 字段/参数 left_down
@@ -32,24 +33,18 @@ pub struct ClickWatcher { // 定义结构体 ClickWatcher
     hook: Option<windows_sys::Win32::UI::WindowsAndMessaging::HHOOK>, // 字段/参数 hook
 } // 结束代码块
 
+#[cfg(windows)]
 impl Default for ClickWatcher { // 实现方法或特征
     fn default() -> Self { // 定义函数 default
-        #[cfg(windows)] // 条件编译属性
-        { // 开始代码块
-            use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL}; // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
-            let hook = unsafe { // 绑定变量 hook
-                SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0) // 调用 SetWindowsHookExW
-            }; // 结束代码块
-            let hook = if hook.is_null() { None } else { Some(hook) }; // 绑定变量 hook
-            Self { // 构造或分支 Self
-                left_down: false, // 字段/参数 left_down
-                last_cursor: None, // 字段/参数 last_cursor
-                hook, // 传入或列举 hook
-            } // 结束代码块
-        } // 结束代码块
-        #[cfg(not(windows))] // 条件编译属性
-        { // 开始代码块
-            Self {} // 构造或分支 Self
+        use windows_sys::Win32::UI::WindowsAndMessaging::{SetWindowsHookExW, WH_MOUSE_LL}; // 引入模块 windows_sys::Win32::UI::WindowsAndMes...
+        let hook = unsafe { // 绑定变量 hook
+            SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), std::ptr::null_mut(), 0) // 调用 SetWindowsHookExW
+        }; // 结束代码块
+        let hook = if hook.is_null() { None } else { Some(hook) }; // 绑定变量 hook
+        Self { // 构造或分支 Self
+            left_down: false, // 字段/参数 left_down
+            last_cursor: None, // 字段/参数 last_cursor
+            hook, // 传入或列举 hook
         } // 结束代码块
     } // 结束代码块
 } // 结束代码块
