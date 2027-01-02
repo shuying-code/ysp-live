@@ -29,7 +29,7 @@ tao = "0.37.3"
 wry = "0.57.3"
 ureq = { version = "2", default-features = false, features = ["tls", "native-certs"] }
 jni = "0.21"
-windows-sys = { version = "0.61", default-features = false }
+windows-sys = { version = "0.101", default-features = false }
 
 [profile.dev]
 debug = "line-tables-only"
