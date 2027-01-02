@@ -155,6 +155,7 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
     private var pendingGuideChannel: Channel? = null // 声明可变变量 pendingGuideChannel
     private var guideLoadGeneration = 0 // 声明可变变量 guideLoadGeneration
     private var fallbackActive = false // 声明可变变量 fallbackActive
+    private var channelRestricted = false
     private var fallbackAttemptedForPid: String? = null // 声明可变变量 fallbackAttemptedForPid
     private var fallbackScheduledForPid: String? = null // 声明可变变量 fallbackScheduledForPid
     private var backupUrls: List<String> = emptyList() // 声明可变变量 backupUrls
@@ -1286,7 +1287,7 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
     } // 结束代码块
 
     private fun scheduleRecovery() { // 定义函数 scheduleRecovery
-        if (fallbackActive) return // 条件判断
+        if (fallbackActive || channelRestricted) return // 条件判断
         val now = android.os.SystemClock.elapsedRealtime() // 声明只读变量 now
         if (now - lastRecoveryAt < 15_000) return // 条件判断
         lastRecoveryAt = now // 赋值 lastRecoveryAt
@@ -1304,6 +1305,7 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
         cancelQualityFlow() // 调用 cancelQualityFlow
         lastPlaybackFailureAt = 0L // 赋值 lastPlaybackFailureAt
         fallbackActive = false // 赋值 fallbackActive
+        channelRestricted = false
         fallbackAttemptedForPid = null // 赋值 fallbackAttemptedForPid
         cancelFallbackPageRetry() // 调用 cancelFallbackPageRetry
         backupUrls = emptyList() // 赋值 backupUrls
@@ -1887,7 +1889,7 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
     } // 结束代码块
 
     private fun onOfficialPlaybackError(message: String) { // 定义函数 onOfficialPlaybackError
-        if (!officialPlayerActive) return // 条件判断
+        if (!officialPlayerActive || channelRestricted) return // 条件判断
         handlePlaybackFailure(message) // 调用 handlePlaybackFailure
     } // 结束代码块
 
@@ -2018,6 +2020,7 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
             message.contains("地区限制") ||
                 message.contains("访问受限") ||
                 message.startsWith("官方页面加载失败") -> {
+                channelRestricted = true
                 cancelFirstFrameTimeout()
                 cancelBufferingOverlay()
                 cancelFallbackPageRetry()

@@ -90,6 +90,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
     private var pageReady = false // 声明可变变量 pageReady
     private var loadGeneration = 0L // 声明可变变量 loadGeneration
     private var httpErrorGeneration = -1L
+    private var terminalRestrictionGeneration = -1L
     private var awaitingChannelStream = false // 声明可变变量 awaitingChannelStream
     private var resumeRunnable: Runnable? = null // 声明可变变量 resumeRunnable
     private val defaultUserAgent: String = runCatching {
@@ -134,7 +135,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
             } // 结束代码块
 
             override fun onPageFinished(view: WebView?, url: String?) { // 定义函数 onPageFinished
-                if (httpErrorGeneration == loadGeneration) {
+                if (httpErrorGeneration == loadGeneration || terminalRestrictionGeneration == loadGeneration) {
                     return
                 }
                 if (pageSource == PageSource.CCTV) { // 条件判断
@@ -215,6 +216,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                     val statusCode = errorResponse?.statusCode ?: 0
                     if (statusCode >= 400) {
                         httpErrorGeneration = loadGeneration
+                        terminalRestrictionGeneration = loadGeneration
                         pageReady = false
                         awaitingChannelStream = false
                         resumeRunnable?.let(webView::removeCallbacks)
@@ -576,6 +578,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 } // 结束代码块
             } // 结束代码块
             "playing" -> { // 执行语句
+                if (terminalRestrictionGeneration == loadGeneration) return
                 if (officialPlayerMode && !awaitingChannelStream) { // 条件判断
                     val backup = objectValue.optBoolean("backup") // 声明只读变量 backup
                     onStatus( // 调用 onStatus
@@ -590,6 +593,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 } // 结束代码块
             } // 结束代码块
             "buffering" -> { // 执行语句
+                if (terminalRestrictionGeneration == loadGeneration) return
                 if (officialPlayerMode && !awaitingChannelStream) { // 条件判断
                     val backup = objectValue.optBoolean("backup") // 声明只读变量 backup
                     onStatus( // 调用 onStatus
@@ -604,6 +608,7 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 } // 结束代码块
             } // 结束代码块
             "playback_error" -> { // 执行语句
+                if (terminalRestrictionGeneration == loadGeneration) return
                 val message = objectValue.optString("message").take(120) // 声明只读变量 message
                 if (officialPlayerMode && !awaitingChannelStream) { // 条件判断
                     onPlaybackError(message.ifBlank { "官方播放器播放失败" }) // 调用 onPlaybackError
@@ -613,7 +618,10 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 val code = objectValue.optString("code")
                 val message = redactUrls(objectValue.optString("message").take(120)) // 声明只读变量 message
                 if (code == "geo_blocked") {
+                    terminalRestrictionGeneration = loadGeneration
                     awaitingChannelStream = false
+                    resumeRunnable?.let(webView::removeCallbacks)
+                    resumeRunnable = null
                     onStatus(message.ifBlank { "该频道受官方地区限制，当前地区暂不可播" })
                 } else if (pageSource == PageSource.CCTV) { // 条件判断
                     Log.w(TAG, "忽略央视备选页脚本错误：$message") // 执行语句
