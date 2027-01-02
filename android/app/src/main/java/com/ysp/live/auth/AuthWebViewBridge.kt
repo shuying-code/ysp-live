@@ -11,6 +11,7 @@ import android.view.ViewGroup // 引入依赖 android.view.ViewGroup
 import android.webkit.JavascriptInterface // 引入依赖 android.webkit.JavascriptInterface
 import android.webkit.WebResourceError // 引入依赖 android.webkit.WebResourceError
 import android.webkit.WebResourceRequest // 引入依赖 android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse // 引入依赖 android.webkit.WebResourceResponse
 import android.webkit.WebSettings // 引入依赖 android.webkit.WebSettings
 import android.webkit.WebView // 引入依赖 android.webkit.WebView
 import android.webkit.WebViewClient // 引入依赖 android.webkit.WebViewClient
@@ -88,8 +89,12 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
     private var currentPid: String? = null // 声明可变变量 currentPid
     private var pageReady = false // 声明可变变量 pageReady
     private var loadGeneration = 0L // 声明可变变量 loadGeneration
+    private var httpErrorGeneration = -1L
     private var awaitingChannelStream = false // 声明可变变量 awaitingChannelStream
     private var resumeRunnable: Runnable? = null // 声明可变变量 resumeRunnable
+    private val defaultUserAgent: String = runCatching {
+        WebSettings.getDefaultUserAgent(activity)
+    }.getOrDefault(YSP_USER_AGENT)
     private lateinit var webView: WebView // 声明可变变量 webView
 
     init { // 执行语句
@@ -129,6 +134,9 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
             } // 结束代码块
 
             override fun onPageFinished(view: WebView?, url: String?) { // 定义函数 onPageFinished
+                if (httpErrorGeneration == loadGeneration) {
+                    return
+                }
                 if (pageSource == PageSource.CCTV) { // 条件判断
                     pageReady = true // 赋值 pageReady
                     onStatus("央视备选页已加载") // 调用 onStatus
@@ -197,6 +205,28 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                     } // 结束代码块
                 } // 结束代码块
             } // 结束代码块
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: WebResourceRequest?,
+                errorResponse: WebResourceResponse?,
+            ) {
+                if (request?.isForMainFrame == true) {
+                    val statusCode = errorResponse?.statusCode ?: 0
+                    if (statusCode >= 400) {
+                        httpErrorGeneration = loadGeneration
+                        pageReady = false
+                        awaitingChannelStream = false
+                        resumeRunnable?.let(webView::removeCallbacks)
+                        resumeRunnable = null
+                        if (statusCode == 403) {
+                            onStatus("官方页面访问受限（HTTP 403），当前网络暂不可播")
+                        } else {
+                            onStatus("官方页面加载失败（HTTP $statusCode）")
+                        }
+                    }
+                }
+            }
         } // 结束代码块
     } // 结束代码块
 
@@ -224,7 +254,11 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
         resumeRunnable = null
         webView.onResume()
         pauseOfficialVideo()
-        webView.settings.userAgentString = YSP_USER_AGENT
+        webView.settings.userAgentString = if (channel.source == ChannelSource.FENGSHOWS) {
+            defaultUserAgent
+        } else {
+            YSP_USER_AGENT
+        }
         onStatus("正在加载官方直播页")
         webView.loadUrl(channel.pageUrl)
     }
@@ -581,7 +615,6 @@ class AuthWebViewBridge( // 定义类 AuthWebViewBridge
                 if (code == "geo_blocked") {
                     awaitingChannelStream = false
                     onStatus(message.ifBlank { "该频道受官方地区限制，当前地区暂不可播" })
-                    onPlaybackError(message.ifBlank { "该频道受官方地区限制，当前地区暂不可播" })
                 } else if (pageSource == PageSource.CCTV) { // 条件判断
                     Log.w(TAG, "忽略央视备选页脚本错误：$message") // 执行语句
                 } else if (awaitingChannelStream) { // 否则若满足条件

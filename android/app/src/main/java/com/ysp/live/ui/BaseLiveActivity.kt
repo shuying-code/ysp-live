@@ -2015,6 +2015,20 @@ abstract class BaseLiveActivity : Activity() { // 定义类 BaseLiveActivity
                     showLoadingOverlay("播放失败，正在降低清晰度", showProgress = true) // 赋值 showLoadingOverlay("播...
                 } // 结束代码块
             } // 结束代码块
+            message.contains("地区限制") ||
+                message.contains("访问受限") ||
+                message.startsWith("官方页面加载失败") -> {
+                cancelFirstFrameTimeout()
+                cancelBufferingOverlay()
+                cancelFallbackPageRetry()
+                playbackUiState = PlaybackUiState.ERROR
+                val display = if (channelName.isNotBlank()) {
+                    "$channelName · $message"
+                } else {
+                    message
+                }
+                showLoadingOverlay(display, showProgress = false)
+            }
             message.contains("错误") || // 执行语句
                 message.contains("失败") || // 执行语句
                 message.contains("无法") || // 执行语句
