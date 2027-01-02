@@ -1,89 +1,154 @@
-# YSP Live
+<a id="readme-top"></a>
 
-<p align="center">🌐 <b>語言 / Language</b>：<a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.ru.md">Русский</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.pt-BR.md">Português</a></p>
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="assets/banner-light.svg" />
+    <img alt="YSP Live" src="assets/banner-dark.svg" width="100%" />
+  </picture>
 
-<p align="center">
-  <img src="ios/YspLive/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="112" alt="YSP Live">
-</p>
+  <br />
+  <img src="ios/YspLive/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png" width="96" alt="YSP Live Icon" />
 
-<p align="center">
-  <b>Android TV · Android 手機 · iPhone / iPad · Windows 直播用戶端</b><br>
-  隱藏 WebView 完成官方鑑權，原生播放器負責已驗證碼流，官方頁內播放兜底。
-</p>
+  <h1>YSP Live</h1>
 
-<p align="center">
-  <img alt="Release Build" src="https://github.com/shuying-code/ysp-live/actions/workflows/release.yml/badge.svg">
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-1.85%2B-orange?logo=rust">
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Windows-2f6fed">
-  <img alt="Android" src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="iOS" src="https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple&logoColor=white">
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
-  <a href="https://github.com/shuying-code/ysp-live/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/shuying-code/ysp-live?color=blue"></a>
-</p>
+  <p><b>Android TV · Android 手機 · iPhone / iPad · Windows · macOS · Linux 直播用戶端</b><br />
+  隱藏 WebView 完成官方鑑權，原生播放器負責已驗證碼流，官方頁內播放平滑備援。</p>
 
-> **合規聲明**：專案僅做播放器與官方頁面之間的技術適配，不提供內容源、不繞過 DRM/付費/會員/地區限制，也沒有內容再分發授權。
+  <p>🌐 <b>Language</b>：<a href="README.md">简体中文</a> · <a href="README.en.md">English</a> · <a href="README.zh-TW.md">繁體中文</a> · <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · <a href="README.ru.md">Русский</a> · <a href="README.es.md">Español</a> · <a href="README.fr.md">Français</a> · <a href="README.de.md">Deutsch</a> · <a href="README.pt-BR.md">Português</a></p>
+
+  <p>
+    <a href="https://github.com/shuying-code/ysp-live/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/shuying-code/ysp-live/actions/workflows/ci.yml/badge.svg"></a>
+    <a href="https://github.com/shuying-code/ysp-live/actions/workflows/release.yml"><img alt="Release Build" src="https://github.com/shuying-code/ysp-live/actions/workflows/release.yml/badge.svg"></a>
+    <a href="https://github.com/shuying-code/ysp-live/releases/latest"><img alt="Release" src="https://img.shields.io/github/v/release/shuying-code/ysp-live?style=flat-square&color=2f6fed"></a>
+    <img alt="Rust" src="https://img.shields.io/badge/Rust-1.85%2B-orange?style=flat-square&logo=rust&logoColor=white">
+    <img alt="Android" src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
+    <img alt="iOS" src="https://img.shields.io/badge/iOS-17.0%2B-000000?style=flat-square&logo=apple&logoColor=white">
+    <a href="LICENSE"><img alt="License" src="https://img.shields.io/badge/License-MIT-10b981?style=flat-square"></a>
+  </p>
+
+  <p>
+    <a href="#highlights"><b>核心亮點</b></a> ·
+    <a href="#architecture"><b>架構設計</b></a> ·
+    <a href="#platforms"><b>平台與下載</b></a> ·
+    <a href="#quick-start"><b>快速開始</b></a> ·
+    <a href="#features"><b>功能詳解</b></a> ·
+    <a href="#verification"><b>驗收與限制</b></a> ·
+    <a href="#faq"><b>FAQ</b></a> ·
+    <a href="#compliance"><b>安全與合規</b></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/shuying-code/ysp-live/releases/latest">📥 下載最新版</a> ·
+    <a href="https://github.com/shuying-code/ysp-live/issues/new?template=bug_report.yml">🐛 回報問題</a> ·
+    <a href="docs/LANGUAGE_AND_MODULES.md">📖 模組選型</a> ·
+    <a href="CHANGELOG.md">📜 更新日誌</a>
+  </p>
+</div>
 
 ---
 
-## 為什麼選擇 ysp-live
+> [!NOTE]
+> **專案實測狀態（2026-11-22 / 2026-11-28）**  
+> - **Android**：Redmi K30S Ultra（Android 12 / arm64）完成實機播放、切台、EPG、CCTV 備選頁與原生 libmpv 驗證。Android TV、Kiosk、4K/8K/HDR/AVS3 與全部頻道仍需擴大驗證。  
+> - **iOS**：GitHub Actions 已建置未簽章 IPA，並在 iPhone Air 上驗證部分頻道。  
+> - **Windows**：51 路免費頻道中 **50/51** 實測通過（4 路原生 mpv + 46 路官方 WebView2；CCTV10 因上游版權限制回傳 `code=12`）。
 
-- **不偽造官方鑑權**：隱藏 WebView 載入央視頻官方頁面，讓官方 JS 自行完成動態鑑權。
-- **原生播放 + 官方回退雙軌**：已驗證頻道交由 libmpv / AVPlayer / mpv，其餘回退官方播放器。
-- **多語言職責清晰**：Kotlin / Swift 處理平台 API，Rust（5-crate 工作區）負責共享規則，零框架 JS 負責頁面橋接。
-- **最小化敏感資料**：完整播放 URL、token、Cookie 不寫日誌、不持久化。
-
----
-
-## 功能
-
-- 內建 64 路頻道種子（過濾 VIP 後顯示 51 路免費頻道）。
-- Android 手機（`TextureView`）/ TV（`SurfaceView` + D-pad 遙控器）、當天 EPG、背景播放、可選 `kiosk` 變體。
-- iOS SwiftUI + 隱藏 WKWebView + AVPlayer + 當天 EPG（不打包 libmpv）。
-- Windows WebView2 + mpv，滑鼠移入呼出抽屜與控制項，50/51 免費頻道實測通過（CCTV10 返回 `code=12` 版權限制）。
-- 跟隨系統支援 10 種介面語言。
+> [!IMPORTANT]
+> **合規聲明**  
+> 本專案僅做播放器與官方頁面之間的技術適配，**不提供內容來源、不繞過 DRM / 付費 / 會員 / 地區限制**，亦無央視、央視頻或衛視的內容再分發授權。公開發布或商業使用前請自行取得授權並完成第三方授權條款審查。
 
 ---
 
-## 技術棧與架構
+<a id="highlights"></a>
 
-| 語言 / 層 | 主要模組 | 說明 |
-|---|---|---|
-| **Rust** | `crates/ysp-core` | 頻道模型、URL 校驗、橋訊息、EPG、過渡狀態 |
-| **Rust** | `crates/ysp-desktop-mpv` | mpv 行程、JobObject、命名管道 IPC、脫敏日誌 |
-| **Rust** | `crates/ysp-desktop-ui` | 浮層控制項範本、EPG 抽屜、點擊監控、錯誤對話框 |
-| **Rust** | `crates/ysp-desktop` | 隱藏 WebView2（`tao` / `wry`）與播放編排 |
-| **Rust** | `crates/ysp-android-jni` | 匯出 `libysp_core_android.so` |
-| **Kotlin / Swift / JS** | `android/`、`ios/`、`assets/auth_bridge.js` | 平台宿主與官方頁面攔截橋 |
+## ✨ 核心亮點
 
-**5-Crate 並行 Cargo Workspace & DDD 四層架構**：
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>🔑 不偽造官方鑑權</h3>
+      <p>隱藏 WebView 載入央視頻官方頁面，讓官方 JavaScript 自行完成 <code>cKey</code>、<code>signature</code>、<code>token</code>、<code>ysign</code> 等易變鑑權邏輯，避免逆向工程與寫死參數。</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🎬 原生播放 + 官方回退雙軌</h3>
+      <p>已驗證頻道將 HLS 串流交給 <b>libmpv</b>（Android）/ <b>AVPlayer</b>（iOS）/ <b>mpv</b>（桌面），其餘平滑回退至官方頁內播放器，兼顧流暢度與相容性。</p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>📺 85 路種子 / 72 路免費頻道</h3>
+      <p>內建 40 路央視、24 路衛視、18 路廣東荔枝網、3 路鳳凰秀；過濾 VIP 後顯示 72 路免費頻道，支援當日 EPG 節目表（protobuf 解析）與 CCTV 備選線路。</p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>🌍 多端原生 + 10 國語言 UI</h3>
+      <p>Android 手機/TV 雙形態（D-pad 遙控器抽屜、可選 Kiosk）、SwiftUI 原生 iOS、無黑框桌面用戶端（Windows / macOS / Linux），介面自動跟隨 10 種系統語言。</p>
+    </td>
+  </tr>
+</table>
 
-```text
-auth_bridge.js ──► ysp-core (interfaces -> application -> domain <- infrastructure)
-                      ├── ysp-android-jni ──► Android (WebView / libmpv)
-                      ├── ysp-desktop-mpv + ysp-desktop-ui ──► ysp-desktop (WebView2 / mpv)
-                      └── iOS SwiftUI (WKWebView / AVPlayer)
+---
+
+<a id="architecture"></a>
+
+## 🏗️ 架構設計
+
+**刻意採用的多語言架構**：平台 API 交給 Kotlin / Swift，共用規則與驗證交給 Rust（5-Crate 工作區），頁面內攔截交給零框架 JavaScript。
+
+```mermaid
+flowchart TB
+    JS["官方網頁 JS (assets/auth_bridge.js)"] -->|"JSON 橋訊息 (HLS / 畫質 / 狀態)"| CORE["crates/ysp-core (共用核心 · 驗證 / EPG / 狀態機)"]
+    CORE --> JNI["crates/ysp-android-jni (libysp_core_android.so)"]
+    CORE --> MPV["crates/ysp-desktop-mpv (mpv / JobObject / 管道 IPC)"]
+    CORE --> UI["crates/ysp-desktop-ui (浮層控制項 / EPG 抽屜)"]
+    JNI --> AND["Kotlin: Android 手機 / TV (WebView + libmpv)"]
+    MPV --> DESK["crates/ysp-desktop (WebView2 / 桌面宿主)"]
+    UI --> DESK
+    JS -.->|"同協定"| IOS["SwiftUI: iOS (WKWebView + AVPlayer)"]
 ```
 
-### 為什麼按 Crate（套件）劃分 —— Cargo Workspace 多 Crate 並行
+**鑑權與播放資料流**
 
-Cargo 的並行排程與增量快取單位是 **Crate**（而非單一 `.rs` 檔案）。單 Crate 架構下，前端檢查只能單執行緒執行，任一改動都會重編整個 Crate。改採扁平寬 DAG 的 **Cargo Workspace** 後，上游 Crate 一旦輸出 `.rmeta` 中繼資料，下游 Crate 即可立即並行編譯（不必等待上游完成 LLVM 程式碼產生）。搭配 `default-members`、`[target.'cfg(...)'.dependencies]` 與分層組態（`[profile.dev]` 的 `debug = "line-tables-only"` 與相依 `opt-level = 1`、`[profile.release-fast]`、`[profile.release]` 的 `lto = "thin"` 即 thin LTO），可獲得最高的建置效率回報。
+```mermaid
+flowchart LR
+    Pick["使用者選台"] --> Pause["宿主保存 pid 並暫停舊播放器"]
+    Pause --> WV["隱藏 WebView 載入官方頁面"]
+    WV --> XHR["攔截 /v1/player/get_live_info"]
+    XHR --> Check["Rust / Kotlin / Swift 驗證 HTTPS / host / .m3u8"]
+    Check -->|"已驗證原生頻道"| Native["libmpv / AVPlayer / mpv 原生播放"]
+    Check -->|"其他或已知碼流異常"| Fallback["官方 WebView 播放器相容回退"]
+```
 
-舊版 3-Crate 佈局中約 81% 的 Rust 程式碼集中在 `ysp-desktop`（62 KB 的 `webview_bridge.rs` 同時耦合了 `mpv` IPC、Win32 浮層 UI 與 `wry`/`tao` WebView2），且缺少 `default-members` 導致桌面建置會白白編譯 Android 的 `ysp-android-jni` `cdylib`。現行 5-Crate 劃分（`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`）：
+**關鍵安全約束**：不寫死 `cKey`/`token`/`ysign`；不將 `blob:` 交給原生播放器；原生穩定後只保留一條音軌；導覽白名單限定為 `yangshipin.cn`、`cctv.com`、`cctv.cn`、`cntv.cn` 及其子網域；完整播放 URL / token / Cookie 不寫入日誌、通知或本機儲存。
+
+<details>
+<summary><b>🧩 展開查看語言模組分工、5-Crate 平行建置圖與目錄結構</b></summary>
+
+| 語言 / 層級 | 主要模組 | 負責內容 |
+|---|---|---|
+| **Rust（共用核心）** | `crates/ysp-core` | 頻道模型、PID/日期驗證、HLS URL 驗證、橋訊息解析、租約、EPG URL、切台過渡狀態 |
+| **Rust（桌面 mpv 層）** | `crates/ysp-desktop-mpv` | mpv 進程生命週期、Win32 JobObject、具名管道 IPC 與脫敏日誌 |
+| **Rust（桌面 UI 層）** | `crates/ysp-desktop-ui` | 浮層控制項範本、EPG 抽屜、點擊監控、錯誤對話框 |
+| **Rust（桌面宿主）** | `crates/ysp-desktop` | 隱藏 WebView2（`tao 0.37.3` + `wry 0.57.3`）、初始化腳本、IPC 與全螢幕播放 |
+| **Rust（Android JNI）** | `crates/ysp-android-jni` | 匯出 `libysp_core_android.so`（`jni 0.21`），供 Kotlin 呼叫 |
+| **Kotlin（Android）** | `android/app/src/main/java` | 手機/TV 雙入口、WebView 鑑權、libmpv 播放服務、D-pad、EPG、前景服務、開機自啟、Kiosk |
+| **Swift（iOS）** | `ios/YspLive` | SwiftUI、隱藏 WKWebView、AVPlayer、EPG、前後景恢復（不打包 libmpv） |
+| **JavaScript（注入橋）** | `assets/auth_bridge.js` | 攔截 XHR/fetch、轉發 HLS、暫停官方媒體、切台/備線輔助函式（零框架） |
 
 ```mermaid
 flowchart BT
-    subgraph L0["L0: 跨平台核心（零 UI/WebView/JNI，約 1s 輸出 .rmeta）"]
-        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    subgraph L0["L0: 跨平台核心（零 UI/WebView/JNI，約 1s 產生 .rmeta）"]
+        CORE["ysp-core (channels.json / EPG / bridge / transition.rs)"]
     end
 
-    subgraph L1["L1: 桌面端雙軌正交並行層"]
-        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC（零 wry/tao）"]
-        UI["ysp-desktop-ui<br/>抽屜 / 節目單 / 控制項 / 點擊穿透（零 mpv）"]
+    subgraph L1["L1: 桌面端雙軌正交平行層"]
+        MPV["ysp-desktop-mpv (零 wry/tao)"]
+        UI["ysp-desktop-ui (零 mpv)"]
     end
 
     subgraph L2["L2: 分目標產物（default-members 跳過 Android JNI）"]
-        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
-        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+        DESKTOP["ysp-desktop (bin: ysp-desktop · wry/tao WebView2)"]
+        JNI["ysp-android-jni (cdylib: libysp_core_android.so)"]
     end
 
     CORE --> MPV
@@ -94,138 +159,242 @@ flowchart BT
     UI --> DESKTOP
 ```
 
-| 層級 / Crate | 隔離的重相依或解耦邊界 | 直接效益 |
-|---|---|---|
-| `crates/ysp-core` | 共用頻道種子、EPG 解析、橋協議與 URL 校驗，並下沉切台狀態機 `transition.rs`；零 UI / WebView / JNI 相依 | 約 1 秒輸出 `.rmeta`，同時驅動桌面與 Android |
-| `crates/ysp-desktop-mpv` | 隔離 `mpv` 行程生命週期、Win32 JobObject、命名管道 JSON IPC 與脫敏日誌；零 `wry` / `tao` / `ureq` | 與 `ysp-desktop-ui` 完全解耦並並行編譯 |
-| `crates/ysp-desktop-ui` | 隔離浮層控制項、頻道抽屜、EPG 節目單、點擊穿透與錯誤對話框；零 `mpv` 相依 | 與 `ysp-desktop-mpv` 並行編譯 |
-| `crates/ysp-desktop`（bin: `ysp-desktop`） | 精簡的隱藏 WebView2（`tao` / `wry`）鑑權橋宿主，協調 `ysp-desktop-mpv` 與 `ysp-desktop-ui` | 縮減重型 WebView2 宿主，降低連結與重編成本 |
-| `crates/ysp-android-jni`（cdylib: `ysp_core_android` → `libysp_core_android.so`） | 獨立的 Android `NativeCore` JNI 門面 `cdylib` | 日常桌面建置透過 `default-members` 跳過，且 `build-android-rust.ps1`、`build-desktop.ps1`、`check.ps1` 與 Gradle 維持零改動相容 |
+#### 目錄結構
 
-**增量與跨平台建置效益**：
-- 修改浮層 UI（`ysp-desktop-ui`）不會重新編譯 `mpv` IPC 或 WebView2 繫結。
-- `cargo test -p ysp-core` / `cargo test -p ysp-desktop-mpv` 可在無頭環境約 1 秒完成。
-- 桌面 `default-members` 會自動跳過 Android JNI `cdylib`（`ysp-android-jni`）編譯。
+```text
+ysp-live/
+├─ crates/
+│  ├─ ysp-core/                 共用核心（DDD 四層）：頻道模型、橋協定、URL 驗證、EPG、過渡狀態與單元測試
+│  ├─ ysp-desktop-mpv/          桌面基礎設施層：mpv 進程管理、Win32 JobObject、具名管道 IPC 與脫敏日誌
+│  ├─ ysp-desktop-ui/           桌面介面層：浮層控制項範本、EPG 抽屜、點擊監控與錯誤對話框
+│  ├─ ysp-desktop/              Windows 桌面宿主：隱藏 WebView2（tao/wry）鑑權橋與播放流程編排
+│  └─ ysp-android-jni/          Android JNI 門面（libysp_core_android.so）
+├─ android/                     Kotlin Android 手機/TV 宿主，standard/kiosk 雙變體
+├─ ios/                         SwiftUI + WKWebView + AVPlayer 原生入口（含 XcodeGen 設定與側載文件）
+├─ assets/                      channels.json 與 auth_bridge.js
+├─ docs/                        架構、語言邊界、自啟、橋協定、體積、測試、合規與回饋文件
+├─ scripts/                     建置、執行、原生函式庫下載、顯示矩陣測試與靜態檢查腳本
+├─ .github/workflows/           統一發布工作流程（release.yml）
+└─ CHANGELOG.md / CONTRIBUTING.md / SECURITY.md / CODE_OF_CONDUCT.md
+```
+
+> `android/app/src/main/jniLibs` 中的 `.so` 預設被 `.gitignore` 忽略，重新 clone 後需執行 `scripts/fetch-android-natives.ps1`。
+
+</details>
 
 ---
 
-## 前端與用戶端概覽
+<a id="platforms"></a>
 
-- **Android**：`PhoneMainActivity` / `TvMainActivity`（`standard` / `kiosk` 雙變體）。
-- **iOS**：原生 SwiftUI + WKWebView + AVPlayer。
-- **Windows**：無主控台視窗 Release 桌面端，含頻道/節目單抽屜與切台過渡頁。
+## 💻 支援的平台與產物
 
----
+前往 [最新 Release](https://github.com/shuying-code/ysp-live/releases/latest) 下載（含 `SHA256SUMS.txt`）：
 
-## 支援的平台
-
-| 平台 | 入口 | 播放後端 | 狀態 |
+| 平台 | 架構 / 入口 | 預編譯產物 | 目前狀態 |
 |---|---|---|---|
-| **Android 手機** | `PhoneMainActivity` | WebView + libmpv / 官方 | ✅ Redmi K30S Ultra 實測 |
-| **Android TV** | `TvMainActivity` | WebView + libmpv / 官方 | 🧪 待矩陣驗收 |
-| **Android Kiosk** | `kiosk` 變體 | 同 Android | 🧪 可選變體 |
-| **iPhone / iPad** | SwiftUI + WKWebView | AVPlayer / 官方 | ✅ CI 建置，部分頻道已實測 |
-| **Windows x64** | `ysp-desktop` | WebView2 + mpv | 🧪 50/51 免費頻道實測通過 |
+| **Android 手機 / TV** | `arm64-v8a` / `armeabi-v7a` / `x86_64` | `ysp-live-android-{arm64,armv7,x86_64}.apk`（除錯簽章） | ✅ 手機實機已驗證；TV 仍需矩陣驗收 |
+| **Android Kiosk** | `arm64-v8a`（含 HOME alias） | `ysp-live-android-kiosk-arm64.apk` | 🧪 可選變體 |
+| **iPhone / iPad** | `arm64`（SwiftUI + AVPlayer） | `ysp-live-ios-unsigned.ipa`（未簽章，需自簽側載） | ✅ 可建置；部分頻道於 iPhone Air 驗證 |
+| **Windows** | x64（`ysp-desktop`） | `ysp-live-windows-x64-setup.exe` / `.zip` / `.exe` | ✅ 50/51 免費頻道實測通過 |
+| **macOS** | Universal（`arm64` + `x86_64`） | `ysp-live-macos-universal.dmg` / `.tar.gz`（ad-hoc） | 🧪 CI 自動打包 |
+| **Linux** | x64（WebKit2GTK 4.1） | `ysp-live-linux-x64.AppImage` / `.deb` / `.tar.gz` | 🧪 CI 自動打包 |
+
+> 桌面端 `mpv` 為可選項：未偵測到 `mpv`（且未設定 `YSP_MPV`）時自動回退內建官方 WebView 播放器。Android 除錯簽章憑證之間無法直接覆蓋安裝；iOS 免費 Apple ID 簽章通常 7 天過期（詳見 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md)）。
 
 ---
 
-## 建置
+<a id="quick-start"></a>
 
-需要 **Rust 1.85+**（`edition = "2021"`）：
+## 🚀 快速開始
+
+- **Android**：下載對應架構 APK 側載安裝；手機點擊開啟頻道抽屜，電視用遙控器方向鍵喚起清單、上下切台、右鍵看當日節目表、左鍵返回。
+- **桌面端**：啟動安裝程式或可執行檔（支援 `--channel CCTV1`、`--pid <pid>`、`--list-channels`）；移動滑鼠呼出左側抽屜、視窗控制與畫質選單，`Esc` 收合，`Ctrl+Q` / `Cmd+Q` 退出。
+- **iOS**：依 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) 或 Xcode 簽章安裝。
+
+<details>
+<summary><b>🛠️ 展開查看原始碼建置指令（Rust / Windows / Android / iOS / macOS / Linux）</b></summary>
+
+需要 **Rust 1.85+**（`edition = "2021"`），Android 需 JDK 17 + SDK/NDK `26.1.10909125`，iOS 需 macOS + Xcode + XcodeGen。
 
 ```powershell
-# Rust 核心測試與靜態檢查
+# 1. Rust 核心測試與靜態檢查
+$env:CARGO_TARGET_DIR = Join-Path $env:LOCALAPPDATA 'ysp-live\cargo-target'
 cargo test -p ysp-core
 powershell -ExecutionPolicy Bypass -File .\scripts\check.ps1
 
-# Windows 桌面端
+# 2. Windows 桌面端（可選指定 YSP_MPV）
+$env:YSP_MPV = 'C:\path\to\mpv.exe'
+powershell -ExecutionPolicy Bypass -File .\scripts\run-desktop.ps1 -Channel CCTV1 -Visible -RunSeconds 30
 cargo build --release -p ysp-desktop
 cargo run -p ysp-desktop -- --channel CCTV1
 
-# Android APK
+# 3. Android（standard / kiosk）
+$env:ANDROID_HOME = 'C:\Android\Sdk'
+$env:ANDROID_NDK_HOME = 'C:\Android\Sdk\ndk\26.1.10909125'
+$env:JAVA_HOME = 'C:\Program Files\Java\jdk-17'
 powershell -ExecutionPolicy Bypass -File .\scripts\fetch-android-natives.ps1 -Abi arm64-v8a
 powershell -ExecutionPolicy Bypass -File .\scripts\build-android-rust.ps1 -Abi arm64-v8a
-Push-Location android; .\gradlew.bat :app:assembleStandardDebug -PyspAbi=arm64-v8a; Pop-Location
+Push-Location android
+.\gradlew.bat :app:assembleStandardDebug -PyspAbi=arm64-v8a
+.\gradlew.bat :app:assembleKioskRelease -PyspAbi=arm64-v8a
+Pop-Location
 ```
 
-iOS：`cd ios && brew install xcodegen && xcodegen generate && open YspLive.xcodeproj`。
+```bash
+# 4. iOS（XcodeGen）
+cd ios && brew install xcodegen && xcodegen generate && open YspLive.xcodeproj
+
+# 5. macOS / Linux 桌面端（Ubuntu/Debian 需先安裝 GTK3 與 WebKit2GTK 4.1 開發套件）
+cargo test --workspace --exclude ysp-android-jni
+cargo build --release -p ysp-desktop
+```
+
+</details>
 
 ---
 
-## 預編譯 / 跨平台產物
+<a id="features"></a>
 
-前往 [最新 Release](https://github.com/shuying-code/ysp-live/releases/latest) 下載 `ysp-live-android-arm64.apk`、`ysp-live-android-armv7.apk`、`ysp-live-ios-unsigned.ipa` 與 `SHA256SUMS.txt`。
+## 📖 功能詳解
 
-- **統一發布工作流**：`.github/workflows/release.yml`（`Release Build`）支援手動觸發（自動遞增 `vXX.XX.XX` 標籤）與標籤觸發。
+<details>
+<summary><b>展開查看全部功能特性、環境變數、資料目錄與橋協定規範</b></summary>
 
----
+#### 核心功能列表
 
-## 使用 / 設定 / 資料目錄
+- **多來源直播入口**：內建 85 路頻道種子（40 路央視、24 路衛視、18 路廣東荔枝網、3 路鳳凰秀），過濾 VIP/付費檔後顯示 72 路免費頻道。
+- **Android 雙形態**：手機 `LAUNCHER` + `TextureView`，電視 `LEANBACK_LAUNCHER` + `SurfaceView`；D-pad 喚起頻道清單、上下切台、右鍵節目表、左鍵返回、5 秒自動收合。
+- **當日 EPG & CCTV 備選線路**：protobuf 原生解析並快取當日節目表；主流 CCTV 主來源 10 秒未起播或失敗可切換央視網直播頁作為備選。
+- **背景與常駐播放**：Android `mediaPlayback` 前景服務 + 媒體通知；iOS 背景音訊模式；可選 `kiosk` 變體增加 HOME activity-alias。
+- **多語言介面**：Android 與 iOS 跟隨系統語言，支援 10 種語言（Android 13+ 支援分應用程式語言）。
+- **Windows 互動與策略**：滑鼠移動呼出左側頻道/節目表、右上角「縮小 / 全螢幕 / 退出」、右下角畫質；切台全螢幕過渡頁；拖曳視窗時控制項即時跟隨；4 路原生 mpv + 46 路官方 WebView2。
 
-- 環境變數：`YSP_MPV`、`LOCALAPPDATA` / `HOME`、`CARGO_TARGET_DIR`、`ANDROID_HOME` / `ANDROID_NDK_HOME` / `JAVA_HOME`。
-- Windows 日誌：`%LOCALAPPDATA%\ysp-live\ysp-live.log`（不含完整 URL/token）；Android/iOS 僅存記憶體。
+#### 常用環境變數與日誌路徑
 
----
+| 變數 | 適用範圍 | 說明 |
+|---|---|---|
+| `YSP_MPV` | Windows 桌面端 | 指定 `mpv.exe` 絕對路徑（一旦設定不再回退搜尋） |
+| `LOCALAPPDATA` / `HOME` | 桌面端日誌 | Windows：`%LOCALAPPDATA%\ysp-live\ysp-live.log`；macOS/Linux：`$HOME/ysp-live/ysp-live.log` |
+| `CARGO_TARGET_DIR` | 本機建置 | 建議放至 `%LOCALAPPDATA%\ysp-live\cargo-target` |
+| `ANDROID_HOME` / `ANDROID_NDK_HOME` / `JAVA_HOME` | Android 建置 | Android SDK、NDK（`26.1.10909125`）與 JDK 17 路徑 |
 
-## 橋協議與介面概覽
+Android / iOS 播放 URL 僅保存在進程記憶體中，不寫入 SharedPreferences、不寫入通知、不做當機回報。
 
-`assets/auth_bridge.js` 攔截 `/v1/player/get_live_info`，向宿主發送 `bridge_ready`、`live_info`、`playing`、`buffering`、`video_progress`、`playback_error`、`error`。詳見 [docs/BRIDGE_PROTOCOL.md](docs/BRIDGE_PROTOCOL.md)。
+#### 橋協定（`assets/auth_bridge.js`）
 
----
+| 方向 | 訊息 / 函式 | 說明 |
+|---|---|---|
+| 頁面 → 宿主 | `bridge_ready` | 注入腳本已就緒 |
+| 頁面 → 宿主 | `live_info` | 擷取的 `playurl`（HTTPS `.m3u8`）、`defn`、`livepid`、`formats`、`backupurls` |
+| 頁面 → 宿主 | `playing` / `buffering` / `video_progress` | 出畫尺寸、緩衝與 iOS 2 秒心跳 |
+| 頁面 → 宿主 | `playback_error` / `error` | 播放失敗或頁面錯誤提示（不含鑑權 header 或完整 URL） |
+| 宿主 → 頁面 | `window.__yspApplyLiveQuality(fn)` | 請求切換畫質 |
+| 宿主 → 頁面 | `window.__yspPlayBackupUrl(url)` / `window.__yspStopBackupPlayer()` | 啟用/停止官方 `backurl_list` 備用 CDN |
 
-## 專案結構
+完整規範見 [docs/BRIDGE_PROTOCOL.md](docs/BRIDGE_PROTOCOL.md)。
 
-**5-Crate 並行 Cargo Workspace**：`ysp-core`、`ysp-desktop-mpv`、`ysp-desktop-ui`、`ysp-desktop`、`ysp-android-jni`，另含 `android/`、`ios/`、`assets/`、`docs/`、`scripts/`、`.github/workflows/release.yml`。
-
----
-
-## 驗收與常見問題（FAQ）
-
-- Android 已於 Redmi K30S Ultra 驗證 13 組模擬視口與天津衛視硬解；Windows 50/51 免費頻道通過（CCTV10 為上游 `code=12` 版權限制）。
-- iOS 未簽名 IPA 請參閱 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md)。
-
----
-
-## 安全與合規 / 問題回饋（Issues）
-
-- 不破解 DRM、不偽造簽名；Android 內建 libmpv/FFmpeg（GPL-3.0-or-later），iOS 不含 libmpv。
-- 回報前請閱讀 **[docs/FEEDBACK.md](docs/FEEDBACK.md)**，安全漏洞請私下透過 [SECURITY.md](SECURITY.md) 回報。
-
----
-
-## 更新摘要
-
-- **5-Crate 並行架構（v0.2.0）**、統一 `.github/workflows/release.yml`、全量 Rust 原始碼中文逐行註解與 10 種語言 README。詳見 [CHANGELOG.md](CHANGELOG.md)。
+</details>
 
 ---
 
-## 文件
+<a id="verification"></a>
+
+## 🧪 驗收與限制
+
+<details>
+<summary><b>展開查看已驗收範圍、目前限制與體積參考</b></summary>
+
+- **Android**：Redmi K30S Ultra（`M2007J3SC`，Android 12，arm64）實測 CCTV1/CCTV5、北京衛視、江蘇衛視官方播放、CCTV1 備選頁與天津衛視 libmpv MediaCodec 硬解；13 組模擬視口完成顯示矩陣驗收。
+- **iOS**：Actions 建置未簽章 IPA 並經 Sideloadly 於 iPhone Air 完成部分頻道 120 秒出畫複測。
+- **Windows**：51 路免費頻道中 50 路可播放（46 官方 WebView2 + 4 原生 mpv）；CCTV10 上游版權限制回傳 `code=12`。
+- **目前限制**：Android 原生白名單目前僅天津衛視；部分上游 TS/H.264 碼流在桌面軟體解碼會出現綠紫塊，回退官方播放器正常；Android TV / D-pad / Kiosk / 4K/8K/HDR/AVS3 / `MediaSession` 仍需擴大驗收；iOS 央視網網頁備選頁預設關閉。
+
+| 產物（2026-11-19 arm64） | 位元組數 | 約 |
+|---|---:|---:|
+| `standard` arm64 debug / release unsigned | 32,119,583 / 31,587,300 | 32.1 / 31.6 MB |
+| `kiosk` arm64 debug | 32,120,410 | 32.1 MB |
+| `standard` arm64 AAB | 15,203,349 | 15.2 MB |
+| `standard` universal debug（arm64 + x86_64） | 68,120,196 | 68.1 MB |
+| Rust JNI `libysp_core_android.so` arm64 | 574,208 | 0.57 MB |
+
+</details>
+
+---
+
+<a id="faq"></a>
+
+## ❓ 常見問題
+
+<details>
+<summary><b>為什麼不直接抓包寫死 <code>cKey</code> / <code>token</code>？</b></summary>
+官方鑑權參數易變且存在風控；透過隱藏 WebView 讓官方 JS 自行鑑權更穩定，也遵守不偽造簽章的邊界。
+</details>
+
+<details>
+<summary><b>為什麼 CCTV10 無法播放？</b></summary>
+央視頻官方介面回傳 `code=12`「應版權方要求，暫停提供直播訊號」，屬於上游版權限制，並非用戶端故障。
+</details>
+
+<details>
+<summary><b>為什麼 Android 除錯簽章 APK 無法直接覆蓋安裝？</b></summary>
+不同的除錯憑證簽章不相容；重新安裝前需移除舊套件，正式分發請自行設定發布簽章。
+</details>
+
+<details>
+<summary><b>iOS 未簽章 IPA 怎麼安裝？Windows 提示找不到 mpv 怎麼辦？</b></summary>
+iOS 可使用 Sideloadly、AltStore 或 Xcode 自行簽章安裝（詳見 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md)）。Windows 可安裝 mpv 加入 `PATH` 或設定 `YSP_MPV`；未安裝時也會自動回退官方 WebView 播放器。
+</details>
+
+---
+
+<a id="compliance"></a>
+
+## 🔐 安全與合規
+
+- 不實作 DRM 解密、付費繞過、去廣告、地區繞過或介面簽章偽造；完整 URL、token、Cookie 不落盤不寫日誌。
+- Android APK 內建的 libmpv/FFmpeg 原生函式庫為 GPL-3.0-or-later 建置（分發前須滿足對應授權條款義務）；iOS 套件不包含 libmpv。
+- 本專案沒有節目內容分發授權；商業發布前須取得授權並審查 mpv/FFmpeg 授權與專利。詳情見 [docs/COMPLIANCE.md](docs/COMPLIANCE.md) 與 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md)。
+
+<details>
+<summary><b>📚 展開查看完整文件索引</b></summary>
 
 | 檔案 | 內容 |
 |---|---|
-| [docs/LANGUAGE_AND_MODULES.md](docs/LANGUAGE_AND_MODULES.md) | 語言與模組邊界 |
+| [docs/LANGUAGE_AND_MODULES.md](docs/LANGUAGE_AND_MODULES.md) | 語言與功能模組選型 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 架構與執行邊界 |
 | [docs/EXECUTION_PLAN.md](docs/EXECUTION_PLAN.md) | 執行計畫 |
-| [docs/ANDROID_AUTOSTART_AND_PRIORITY.md](docs/ANDROID_AUTOSTART_AND_PRIORITY.md) | Android 開機自啟 |
-| [docs/BRIDGE_PROTOCOL.md](docs/BRIDGE_PROTOCOL.md) | 橋協議規範 |
+| [docs/ANDROID_AUTOSTART_AND_PRIORITY.md](docs/ANDROID_AUTOSTART_AND_PRIORITY.md) | Android 開機自啟與「最高優先級」 |
+| [docs/BRIDGE_PROTOCOL.md](docs/BRIDGE_PROTOCOL.md) | 橋協定規範 |
 | [docs/PACKAGING_AND_SIZES.md](docs/PACKAGING_AND_SIZES.md) | 打包體積對比 |
 | [docs/TEST_PLAN.md](docs/TEST_PLAN.md) | 測試計畫 |
 | [docs/FEEDBACK.md](docs/FEEDBACK.md) | 使用回饋指南 |
-| [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | 合規與授權 |
-| [docs/FEASIBILITY_AND_SIZES.md](docs/FEASIBILITY_AND_SIZES.md) | 可行性與選型 |
-| [docs/LIBMPV_ANDROID.md](docs/LIBMPV_ANDROID.md) | Android libmpv 實作 |
-| [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) | 第三方授權聲明 |
-| [ios/README.md](ios/README.md) | iOS 建置說明 |
-| [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) | Windows 側載指南 |
-| [CHANGELOG.md](CHANGELOG.md) | 版本紀錄 |
-| [CONTRIBUTING.md](CONTRIBUTING.md) | 貢獻指南 |
-| [SECURITY.md](SECURITY.md) | 安全策略 |
-| [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) | 行為準則 |
+| [docs/COMPLIANCE.md](docs/COMPLIANCE.md) | 合規與內容授權 |
+| [docs/FEASIBILITY_AND_SIZES.md](docs/FEASIBILITY_AND_SIZES.md) | 可行性 / 平台選型 / 體積方案 |
+| [docs/LIBMPV_ANDROID.md](docs/LIBMPV_ANDROID.md) | Android libmpv 實作與體積 |
+| [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) | 第三方授權與分發邊界 |
+| [ios/README.md](ios/README.md) · [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) | iOS 建置與 Windows 側載指南 |
+
+</details>
 
 ---
 
-## 授權
+<a id="community"></a>
 
-程式碼：[MIT License](LICENSE)。詳見 [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) 與 [docs/COMPLIANCE.md](docs/COMPLIANCE.md)。
+## 🤝 參與貢獻與回饋
 
-© 2026 shuying-code
+提交前請先閱讀 [使用回饋指南](docs/FEEDBACK.md)，並移除完整 HLS 位址、token、Cookie、Apple ID 與裝置識別碼。
+
+- 🐞 [Bug / 播放問題](https://github.com/shuying-code/ysp-live/issues/new?template=bug_report.yml) · 💡 [功能建議](https://github.com/shuying-code/ysp-live/issues/new?template=feature_request.yml) · ❓ [使用諮詢](https://github.com/shuying-code/ysp-live/issues/new?template=question.yml) · 🔐 [私下回報安全漏洞](https://github.com/shuying-code/ysp-live/security/advisories/new)
+- 📜 [更新日誌](CHANGELOG.md) · 🤝 [貢獻指南](CONTRIBUTING.md) · 🔐 [安全政策](SECURITY.md) · ⚖️ [行為準則](CODE_OF_CONDUCT.md) · 📄 [MIT License](LICENSE)
+
+<div align="center">
+  <br />
+  <p>⭐ 如果 <b>YSP Live</b> 對你有幫助，歡迎點一顆 Star 支持開源開發！</p>
+  <p>
+    <a href="https://github.com/shuying-code/ysp-live/releases">Releases</a> ·
+    <a href="https://github.com/shuying-code/ysp-live/issues">Issues</a> ·
+    <a href="https://github.com/shuying-code">更多開源專案 (@shuying-code)</a>
+  </p>
+</div>
+
+<p align="right">(<a href="#readme-top">⬆ 返回頂部</a>)</p>
