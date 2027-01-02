@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check ysp-core
+        run: cargo check -p ysp-core
+      - name: Test ysp-core
+        run: cargo test -p ysp-core
+      - name: Validate channels manifest JSON
+        run: python3 -m json.tool assets/channels.json > /dev/null
