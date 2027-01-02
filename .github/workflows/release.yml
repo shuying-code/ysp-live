@@ -9,12 +9,16 @@ on:
 permissions:
   contents: write
 
+env:
+  CARGO_TERM_COLOR: always
+
 jobs:
   version:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      semver: ${{ steps.resolve.outputs.semver }}
     steps:
       - name: Resolve release tag (auto-increment)
         id: resolve
@@ -23,32 +27,244 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
-            echo "::notice::使用推送的 release tag: ${GITHUB_REF_NAME}"
-            exit 0
-          fi
-          tags="$(
-            gh api "repos/${GITHUB_REPOSITORY}/tags?per_page=100" \
-              --jq '.[].name' 2>/dev/null \
-              | grep -E '^v[0-9]{2}\.[0-9]{2}\.[0-9]{2}$' | sort -uV || true
-          )"
-          latest="$(printf '%s\n' "${tags}" | sed '/^$/d' | sort -uV | tail -1 || true)"
-          if [ -z "${latest:-}" ]; then
-            next="v00.00.01"
+            tag="${GITHUB_REF_NAME}"
+            echo "::notice::使用推送的 release tag: ${tag}"
           else
-            ver="${latest#v}"
-            major="${ver%%.*}"
-            rest="${ver#*.}"
-            minor="${rest%%.*}"
-            patch="${rest#*.}"
-            m=$((10#$major)); n=$((10#$minor)); p=$((10#$patch))
-            p=$((p + 1))
-            if [ "$p" -ge 10 ]; then p=0; n=$((n + 1)); fi
-            if [ "$n" -ge 10 ]; then n=0; m=$((m + 1)); fi
-            next="v$(printf '%02d.%02d.%02d' "$m" "$n" "$p")"
+            tags="$(
+              gh api "repos/${GITHUB_REPOSITORY}/tags?per_page=100" \
+                --jq '.[].name' 2>/dev/null \
+                | grep -E '^v[0-9]{2}\.[0-9]{2}\.[0-9]{2}$' | sort -uV || true
+            )"
+            latest="$(printf '%s\n' "${tags}" | sed '/^$/d' | sort -uV | tail -1 || true)"
+            if [ -z "${latest:-}" ]; then
+              tag="v00.00.01"
+            else
+              ver="${latest#v}"
+              major="${ver%%.*}"
+              rest="${ver#*.}"
+              minor="${rest%%.*}"
+              patch="${rest#*.}"
+              m=$((10#$major)); n=$((10#$minor)); p=$((10#$patch))
+              p=$((p + 1))
+              if [ "$p" -ge 10 ]; then p=0; n=$((n + 1)); fi
+              if [ "$n" -ge 10 ]; then n=0; m=$((m + 1)); fi
+              tag="v$(printf '%02d.%02d.%02d' "$m" "$n" "$p")"
+            fi
+            echo "::notice::自动生成 release tag: ${tag}（上次打包版本: ${latest:-无}）"
           fi
-          echo "tag=${next}" >> "$GITHUB_OUTPUT"
-          echo "::notice::自动生成 release tag: ${next}（上次打包版本: ${latest:-无}）"
+          ver="${tag#v}"
+          major="${ver%%.*}"
+          rest="${ver#*.}"
+          minor="${rest%%.*}"
+          patch="${rest#*.}"
+          semver="$((10#$major)).$((10#$minor)).$((10#$patch))"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "semver=${semver}" >> "$GITHUB_OUTPUT"
+          echo "::notice::Cargo.toml semver: ${semver}"
+
+  windows:
+    needs: [version]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: link.exe
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set build version
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          set -euo pipefail
+          line=$(grep -n '^version = ' Cargo.toml | head -n1 | cut -d: -f1)
+          sed -i.bak "${line}s/.*/version = \"${VERSION}\"/" Cargo.toml
+          rm -f Cargo.toml.bak
+          grep -m1 '^version = ' Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build (release)
+        run: cargo build --release -p ysp-desktop
+      - name: Stage native runtime DLLs
+        shell: pwsh
+        run: |
+          Copy-Item "$env:WINDIR/System32/vcruntime140.dll" target/release/
+          Copy-Item "$env:WINDIR/System32/vcruntime140_1.dll" target/release/
+      - name: Package (single exe + portable zip)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/ysp-desktop.exe dist/ysp-live-windows-x64.exe -Force
+          $pkg = "dist/ysp-live-windows-x64"
+          New-Item -ItemType Directory -Force -Path $pkg | Out-Null
+          Copy-Item target/release/ysp-desktop.exe "$pkg/ysp-desktop.exe"
+          Copy-Item target/release/vcruntime140.dll "$pkg/vcruntime140.dll"
+          Copy-Item target/release/vcruntime140_1.dll "$pkg/vcruntime140_1.dll"
+          Copy-Item README.md "$pkg/README.md"
+          Copy-Item LICENSE "$pkg/LICENSE"
+          Copy-Item docs/THIRD_PARTY_NOTICES.md "$pkg/THIRD_PARTY_NOTICES.md"
+          Compress-Archive -Path "$pkg/*" -DestinationPath dist/ysp-live-windows-x64.zip -Force
+      - name: Build installer (Inno Setup)
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { $iscc = Join-Path $env:ProgramFiles 'Inno Setup 6\ISCC.exe' }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          }
+          Write-Host "Using $iscc for v$ver"
+          & $iscc "/DMyAppVersion=$ver" packaging\windows\ysp-live.iss
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ysp-live-windows
+          path: |
+            dist/ysp-live-windows-x64.exe
+            dist/ysp-live-windows-x64.zip
+            dist/ysp-live-windows-x64-setup.exe
+          if-no-files-found: error
+
+  macos:
+    needs: [version]
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set build version
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          set -euo pipefail
+          line=$(grep -n '^version = ' Cargo.toml | head -n1 | cut -d: -f1)
+          sed -i.bak "${line}s/.*/version = \"${VERSION}\"/" Cargo.toml
+          rm -f Cargo.toml.bak
+          grep -m1 '^version = ' Cargo.toml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build universal (arm64 + x86_64)
+        run: |
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+          cargo build --release -p ysp-desktop --target aarch64-apple-darwin
+          cargo build --release -p ysp-desktop --target x86_64-apple-darwin
+          mkdir -p dist
+          lipo -create -output dist/ysp-live-macos-universal \
+            target/aarch64-apple-darwin/release/ysp-desktop \
+            target/x86_64-apple-darwin/release/ysp-desktop
+          chmod +x dist/ysp-live-macos-universal
+          codesign --force --sign - dist/ysp-live-macos-universal || true
+          lipo -info dist/ysp-live-macos-universal
+      - name: Package (tar.gz)
+        run: |
+          cd dist
+          tar -czf ysp-live-macos-universal.tar.gz ysp-live-macos-universal
+      - name: Build .app bundle + .dmg
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          ICON_SRC="ios/YspLive/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          ICONSET="dist/AppIcon.iconset"
+          rm -rf "$ICONSET" && mkdir -p "$ICONSET"
+          sips -z 16 16     "$ICON_SRC" --out "$ICONSET/icon_16x16.png" >/dev/null
+          sips -z 32 32     "$ICON_SRC" --out "$ICONSET/icon_16x16@2x.png" >/dev/null
+          sips -z 32 32     "$ICON_SRC" --out "$ICONSET/icon_32x32.png" >/dev/null
+          sips -z 64 64     "$ICON_SRC" --out "$ICONSET/icon_32x32@2x.png" >/dev/null
+          sips -z 128 128   "$ICON_SRC" --out "$ICONSET/icon_128x128.png" >/dev/null
+          sips -z 256 256   "$ICON_SRC" --out "$ICONSET/icon_128x128@2x.png" >/dev/null
+          sips -z 256 256   "$ICON_SRC" --out "$ICONSET/icon_256x256.png" >/dev/null
+          sips -z 512 512   "$ICON_SRC" --out "$ICONSET/icon_256x256@2x.png" >/dev/null
+          sips -z 512 512   "$ICON_SRC" --out "$ICONSET/icon_512x512.png" >/dev/null
+          cp "$ICON_SRC" "$ICONSET/icon_512x512@2x.png"
+          iconutil -c icns "$ICONSET" -o dist/AppIcon.icns
+          rm -rf "$ICONSET"
+
+          APP="dist/YSP Live.app"
+          rm -rf "$APP"
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          sed "s/__VERSION__/$VERSION/g" packaging/macos/Info.plist > "$APP/Contents/Info.plist"
+          cp dist/ysp-live-macos-universal "$APP/Contents/MacOS/ysp-desktop"
+          chmod +x "$APP/Contents/MacOS/ysp-desktop"
+          cp dist/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+          codesign --force --deep --sign - "$APP" || true
+          rm -rf dmgroot && mkdir -p dmgroot
+          cp -R "$APP" dmgroot/
+          ln -s /Applications dmgroot/Applications
+          hdiutil create -volname "YSP Live" -srcfolder dmgroot -ov -format UDZO dist/ysp-live-macos-universal.dmg
+          rm -rf dmgroot
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ysp-live-macos
+          path: |
+            dist/ysp-live-macos-universal.tar.gz
+            dist/ysp-live-macos-universal.dmg
+          if-no-files-found: error
+
+  linux:
+    needs: [version]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set build version
+        shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.semver }}
+        run: |
+          set -euo pipefail
+          line=$(grep -n '^version = ' Cargo.toml | head -n1 | cut -d: -f1)
+          sed -i.bak "${line}s/.*/version = \"${VERSION}\"/" Cargo.toml
+          rm -f Cargo.toml.bak
+          grep -m1 '^version = ' Cargo.toml
+      - name: Install Linux WebView dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build
+        run: cargo build --release -p ysp-desktop
+      - name: Package (tar.gz + .deb)
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')
+          mkdir -p dist
+          cp target/release/ysp-desktop dist/ysp-live-linux-x64
+          chmod +x dist/ysp-live-linux-x64
+          tar -czf dist/ysp-live-linux-x64.tar.gz -C dist ysp-live-linux-x64
+          mkdir -p deb/DEBIAN deb/usr/bin deb/usr/share/applications deb/usr/share/icons/hicolor/256x256/apps
+          sed "s/__VERSION__/$VERSION/g" packaging/linux/control > deb/DEBIAN/control
+          cp target/release/ysp-desktop deb/usr/bin/ysp-desktop
+          cp packaging/linux/ysp-live.desktop deb/usr/share/applications/
+          cp packaging/linux/ysp-live.png deb/usr/share/icons/hicolor/256x256/apps/
+          dpkg-deb --build --root-owner-group deb dist/ysp-live-linux-x64.deb
+      - name: Build AppImage
+        run: |
+          set -euo pipefail
+          mkdir -p AppDir/usr/bin AppDir/usr/share/applications AppDir/usr/share/icons/hicolor/256x256/apps
+          cp target/release/ysp-desktop AppDir/usr/bin/ysp-desktop
+          cp packaging/linux/ysp-live.desktop AppDir/ysp-live.desktop
+          cp packaging/linux/ysp-live.desktop AppDir/usr/share/applications/
+          cp packaging/linux/ysp-live.png AppDir/ysp-live.png
+          cp packaging/linux/ysp-live.png AppDir/usr/share/icons/hicolor/256x256/apps/ysp-live.png
+          cat > AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          exec "$HERE/usr/bin/ysp-desktop" "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          wget -q -O appimagetool https://github.com/AppImage/AppImageKit/releases/download/continuous/appimagetool-x86_64.AppImage
+          chmod +x appimagetool
+          ARCH=x86_64 ./appimagetool --appimage-extract-and-run AppDir dist/ysp-live-linux-x64.AppImage
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ysp-live-linux
+          path: |
+            dist/ysp-live-linux-x64.tar.gz
+            dist/ysp-live-linux-x64.deb
+            dist/ysp-live-linux-x64.AppImage
+          if-no-files-found: error
 
   android:
     name: Build ${{ matrix.abi }} debug APK
@@ -61,11 +277,18 @@ jobs:
           - abi: arm64-v8a
             rust_target: aarch64-linux-android
             asset: ysp-live-android-arm64.apk
+            kiosk_asset: ysp-live-android-kiosk-arm64.apk
             artifact: arm64
           - abi: armeabi-v7a
             rust_target: armv7-linux-androideabi
             asset: ysp-live-android-armv7.apk
+            kiosk_asset: ""
             artifact: armv7
+          - abi: x86_64
+            rust_target: x86_64-linux-android
+            asset: ysp-live-android-x86_64.apk
+            kiosk_asset: ""
+            artifact: x86_64
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -96,14 +319,20 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew :app:assembleStandardDebug -PyspAbi=${{ matrix.abi }} --no-daemon
+          if [ -n "${{ matrix.kiosk_asset }}" ]; then
+            ./gradlew :app:assembleKioskDebug -PyspAbi=${{ matrix.abi }} --no-daemon
+          fi
       - name: Prepare release asset
         run: |
           mkdir -p dist
           cp android/app/build/outputs/apk/standard/debug/app-standard-debug.apk dist/${{ matrix.asset }}
+          if [ -n "${{ matrix.kiosk_asset }}" ]; then
+            cp android/app/build/outputs/apk/kiosk/debug/app-kiosk-debug.apk dist/${{ matrix.kiosk_asset }}
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: ysp-live-android-${{ matrix.artifact }}
-          path: dist/${{ matrix.asset }}
+          path: dist/*.apk
           if-no-files-found: error
 
   ios:
@@ -155,22 +384,32 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [version, android, ios]
+    needs: [version, windows, macos, linux, android, ios]
     if: >-
       ${{ !cancelled()
         && needs.version.result == 'success'
-        && (needs.android.result == 'success' || needs.ios.result == 'success') }}
+        && (needs.windows.result == 'success'
+            || needs.macos.result == 'success'
+            || needs.linux.result == 'success'
+            || needs.android.result == 'success'
+            || needs.ios.result == 'success') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
       - name: Warn if any build did not succeed
         run: |
-          if [ "${{ needs.android.result }}" != "success" ]; then
-            echo "::warning::Android 构建未成功（状态: ${{ needs.android.result }}），本次 Release 暂不含 Android 产物"
-          fi
-          if [ "${{ needs.ios.result }}" != "success" ]; then
-            echo "::warning::iOS 构建未成功（状态: ${{ needs.ios.result }}），本次 Release 暂不含 iOS 产物"
-          fi
+          for pair in \
+            "Windows:${{ needs.windows.result }}" \
+            "macOS:${{ needs.macos.result }}" \
+            "Linux:${{ needs.linux.result }}" \
+            "Android:${{ needs.android.result }}" \
+            "iOS:${{ needs.ios.result }}"; do
+            name="${pair%%:*}"
+            status="${pair#*:}"
+            if [ "$status" != "success" ]; then
+              echo "::warning::${name} 构建未成功（状态: ${status}），本次 Release 暂不含 ${name} 产物"
+            fi
+          done
       - uses: actions/download-artifact@v8
         with:
           path: assets

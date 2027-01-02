@@ -22,8 +22,36 @@ pub fn show_error(title: &str, message: &str, log_path: Option<&std::path::Path>
         } // 结束代码块
     } // 结束代码块
 
-    #[cfg(not(windows))] // 条件编译属性
-    { // 开始代码块
-        eprintln!("{title}: {detail}"); // 输出控制台信息
-    } // 结束代码块
+    #[cfg(target_os = "macos")]
+    {
+        eprintln!("{title}: {detail}");
+        let _ = std::process::Command::new("osascript")
+            .arg("-e")
+            .arg(
+                "on run argv\n\
+                 display alert (item 1 of argv) message (item 2 of argv) as critical\n\
+                 end run",
+            )
+            .arg("--")
+            .arg(title)
+            .arg(&detail)
+            .status();
+    }
+
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        eprintln!("{title}: {detail}");
+        let has_display = std::env::var_os("DISPLAY").is_some_and(|v| !v.is_empty())
+            || std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty());
+        if has_display {
+            let _ = std::process::Command::new("zenity")
+                .args(["--error", "--title", title, "--text", &detail])
+                .status();
+        }
+    }
+
+    #[cfg(not(any(windows, unix)))]
+    {
+        eprintln!("{title}: {detail}");
+    }
 } // 结束代码块

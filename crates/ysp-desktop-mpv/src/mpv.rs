@@ -101,6 +101,23 @@ fn parse_ipc_reply(line: &str, expected_id: u64) -> Option<std::result::Result<(
     } // 结束代码块
 } // 结束代码块
 
+#[cfg(any(unix, test))]
+fn parse_mouse_pos_reply(line: &str, expected_id: u64) -> Option<(i64, i64, bool)> {
+    let value: serde_json::Value = serde_json::from_str(line).ok()?;
+    let id = value.get("request_id")?.as_u64()?;
+    if id != expected_id {
+        return None;
+    }
+    if value.get("error").and_then(|v| v.as_str()) != Some("success") {
+        return None;
+    }
+    let data = value.get("data")?;
+    let x = data.get("x")?.as_i64()?;
+    let y = data.get("y")?.as_i64()?;
+    let hover = data.get("hover").and_then(|v| v.as_bool()).unwrap_or(false);
+    Some((x, y, hover))
+}
+
 fn wait_child_bounded(child: &mut Child, timeout: Duration) -> bool { // 定义函数 wait_child_bounded
     let deadline = Instant::now() + timeout; // 绑定变量 deadline
     while Instant::now() < deadline { // 条件循环
@@ -178,6 +195,7 @@ fn send_ipc_payload( // 定义函数 send_ipc_payload
     } // 结束代码块
 } // 结束代码块
 
+#[cfg(windows)] // 条件编译属性
 fn send_ipc_inner( // 定义函数 send_ipc_inner
     pipe: &str, // 字段/参数 pipe
     payload: &str, // 字段/参数 payload
@@ -185,9 +203,10 @@ fn send_ipc_inner( // 定义函数 send_ipc_inner
     request_id: u64, // 字段/参数 request_id
     deadline: Instant, // 字段/参数 deadline
 ) -> Result<()> { // 执行语句
-    use std::io::{ErrorKind, Write}; // 引入模块 std::io::
+    use std::io::{ErrorKind, Read, Write}; // 引入模块 std::io::
+    use std::os::windows::io::AsRawHandle; // 引入模块 std::os::windows::io::AsRawHandle
+    use windows_sys::Win32::System::Pipes::PeekNamedPipe; // 引入模块 windows_sys::Win32::System::Pipes::Pe...
 
-    #[cfg(windows)] // 条件编译属性
     const ERROR_PIPE_BUSY: i32 = 231; // 定义常量 ERROR_PIPE_BUSY
 
     let mut file = loop { // 声明可变变量 file
@@ -199,16 +218,8 @@ fn send_ipc_inner( // 定义函数 send_ipc_inner
             Ok(f) => break f, // 返回成功结果
             Err(error) // 返回错误结果
                 if Instant::now() < deadline // 条件判断
-                    && (error.kind() == ErrorKind::NotFound || { // 执行语句
-                        #[cfg(windows)] // 条件编译属性
-                        { // 开始代码块
-                            error.raw_os_error() == Some(ERROR_PIPE_BUSY) // 执行语句
-                        } // 结束代码块
-                        #[cfg(not(windows))] // 条件编译属性
-                        { // 开始代码块
-                            false // 布尔常量值
-                        } // 结束代码块
-                    }) => // 匹配分支处理
+                    && (error.kind() == ErrorKind::NotFound
+                        || error.raw_os_error() == Some(ERROR_PIPE_BUSY)) =>
             { // 开始代码块
                 std::thread::sleep(Duration::from_millis(25)); // 字段/参数 std
             } // 结束代码块
@@ -224,65 +235,162 @@ fn send_ipc_inner( // 定义函数 send_ipc_inner
         return Ok(()); // 返回结果
     } // 结束代码块
 
-    #[cfg(windows)] // 条件编译属性
-    { // 开始代码块
-        use std::io::Read; // 引入模块 std::io::Read
-        use std::os::windows::io::AsRawHandle; // 引入模块 std::os::windows::io::AsRawHandle
-        use windows_sys::Win32::System::Pipes::PeekNamedPipe; // 引入模块 windows_sys::Win32::System::Pipes::Pe...
-
-        let mut pending = Vec::new(); // 声明可变变量 pending
-        let mut buf = [0u8; 4096]; // 声明可变变量 buf
-        while Instant::now() < deadline { // 条件循环
-            let mut available = 0u32; // 声明可变变量 available
-            let ok = unsafe { // 绑定变量 ok
-                PeekNamedPipe( // 调用 PeekNamedPipe
-                    file.as_raw_handle() as _, // 执行语句
-                    std::ptr::null_mut(), // 字段/参数 std
-                    0, // 执行语句
-                    std::ptr::null_mut(), // 字段/参数 std
-                    &mut available, // 执行语句
-                    std::ptr::null_mut(), // 字段/参数 std
-                ) // 结束代码块
-            }; // 结束代码块
-            if ok == 0 { // 条件判断
-                bail!("mpv IPC 管道已断开"); // 立即返回错误
-            } // 结束代码块
-            if available == 0 { // 条件判断
-                std::thread::sleep(Duration::from_millis(15)); // 字段/参数 std
-                continue; // 跳过本轮继续循环
-            } // 结束代码块
-            let want = (available as usize).min(buf.len()); // 绑定变量 want
-            let n = file // 绑定变量 n
-                .read(&mut buf[..want]) // 调用方法 read
-                .context("读取 mpv IPC 回复失败")?; // 错误处理与转换
-            if n == 0 { // 条件判断
-                bail!("mpv IPC 管道提前结束"); // 立即返回错误
-            } // 结束代码块
-            pending.extend_from_slice(&buf[..n]); // 执行语句
-            while let Some(pos) = pending.iter().position(|&b| b == b'\n') { // 模式匹配循环
-                let line_bytes: Vec<u8> = pending.drain(..=pos).collect(); // 绑定变量 line_bytes
-                if let Ok(line) = std::str::from_utf8(&line_bytes) { // 模式匹配条件分支
-                    if let Some(reply) = parse_ipc_reply(line.trim_end(), request_id) { // 模式匹配条件分支
-                        return reply.map_err(|e| anyhow::anyhow!(e)); // 返回结果
-                    } // 结束代码块
+    let mut pending = Vec::new(); // 声明可变变量 pending
+    let mut buf = [0u8; 4096]; // 声明可变变量 buf
+    while Instant::now() < deadline { // 条件循环
+        let mut available = 0u32; // 声明可变变量 available
+        let ok = unsafe { // 绑定变量 ok
+            PeekNamedPipe( // 调用 PeekNamedPipe
+                file.as_raw_handle() as _, // 执行语句
+                std::ptr::null_mut(), // 字段/参数 std
+                0, // 执行语句
+                std::ptr::null_mut(), // 字段/参数 std
+                &mut available, // 执行语句
+                std::ptr::null_mut(), // 字段/参数 std
+            ) // 结束代码块
+        }; // 结束代码块
+        if ok == 0 { // 条件判断
+            bail!("mpv IPC 管道已断开"); // 立即返回错误
+        } // 结束代码块
+        if available == 0 { // 条件判断
+            std::thread::sleep(Duration::from_millis(15)); // 字段/参数 std
+            continue; // 跳过本轮继续循环
+        } // 结束代码块
+        let want = (available as usize).min(buf.len()); // 绑定变量 want
+        let n = file // 绑定变量 n
+            .read(&mut buf[..want]) // 调用方法 read
+            .context("读取 mpv IPC 回复失败")?; // 错误处理与转换
+        if n == 0 { // 条件判断
+            bail!("mpv IPC 管道提前结束"); // 立即返回错误
+        } // 结束代码块
+        pending.extend_from_slice(&buf[..n]); // 执行语句
+        while let Some(pos) = pending.iter().position(|&b| b == b'\n') { // 模式匹配循环
+            let line_bytes: Vec<u8> = pending.drain(..=pos).collect(); // 绑定变量 line_bytes
+            if let Ok(line) = std::str::from_utf8(&line_bytes) { // 模式匹配条件分支
+                if let Some(reply) = parse_ipc_reply(line.trim_end(), request_id) { // 模式匹配条件分支
+                    return reply.map_err(|e| anyhow::anyhow!(e)); // 返回结果
                 } // 结束代码块
             } // 结束代码块
         } // 结束代码块
-        bail!("等待 mpv IPC 回复超时"); // 立即返回错误
     } // 结束代码块
-
-    #[cfg(not(windows))] // 条件编译属性
-    { // 开始代码块
-        let _ = request_id; // 绑定变量 _
-        Ok(()) // 返回成功结果
-    } // 结束代码块
+    bail!("等待 mpv IPC 回复超时"); // 立即返回错误
 } // 结束代码块
+
+#[cfg(unix)]
+fn send_ipc_inner(
+    pipe: &str,
+    payload: &str,
+    wait_reply: bool,
+    request_id: u64,
+    deadline: Instant,
+) -> Result<()> {
+    use std::io::{BufRead, BufReader, ErrorKind, Write};
+    use std::os::unix::net::UnixStream;
+
+    let mut stream = loop {
+        match UnixStream::connect(pipe) {
+            Ok(s) => break s,
+            Err(error)
+                if Instant::now() < deadline
+                    && matches!(
+                        error.kind(),
+                        ErrorKind::NotFound | ErrorKind::ConnectionRefused
+                    ) =>
+            {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(error) => return Err(anyhow::anyhow!("连接 mpv IPC 失败: {error}")),
+        }
+    };
+
+    let remaining = deadline
+        .saturating_duration_since(Instant::now())
+        .max(Duration::from_millis(10));
+    let _ = stream.set_write_timeout(Some(remaining));
+    let _ = stream.set_read_timeout(Some(remaining));
+
+    stream
+        .write_all(payload.as_bytes())
+        .context("写入 mpv IPC 命令失败")?;
+    stream.flush().context("刷新 mpv IPC 命令失败")?;
+
+    if !wait_reply {
+        return Ok(());
+    }
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    while Instant::now() < deadline {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(10));
+        let _ = reader.get_ref().set_read_timeout(Some(remaining));
+        line.clear();
+        let n = reader
+            .read_line(&mut line)
+            .context("读取 mpv IPC 回复失败")?;
+        if n == 0 {
+            bail!("mpv IPC 管道提前结束");
+        }
+        if let Some(reply) = parse_ipc_reply(line.trim_end(), request_id) {
+            return reply.map_err(|e| anyhow::anyhow!(e));
+        }
+    }
+    bail!("等待 mpv IPC 回复超时");
+}
+
+#[cfg(unix)]
+fn query_unix_ipc_line(pipe: &str, payload: &str, request_id: u64, timeout: Duration) -> Option<String> {
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixStream;
+
+    let deadline = Instant::now() + timeout;
+    let mut stream = UnixStream::connect(pipe).ok()?;
+    let _ = stream.set_write_timeout(Some(timeout));
+    let _ = stream.set_read_timeout(Some(timeout));
+    stream.write_all(payload.as_bytes()).ok()?;
+    stream.flush().ok()?;
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    while Instant::now() < deadline {
+        let remaining = deadline
+            .saturating_duration_since(Instant::now())
+            .max(Duration::from_millis(5));
+        let _ = reader.get_ref().set_read_timeout(Some(remaining));
+        line.clear();
+        let n = reader.read_line(&mut line).ok()?;
+        if n == 0 {
+            return None;
+        }
+        let trimmed = line.trim_end();
+        if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
+            if value.get("request_id").and_then(|v| v.as_u64()) == Some(request_id) {
+                return Some(trimmed.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(any(windows, unix)))]
+fn send_ipc_inner(
+    _pipe: &str,
+    _payload: &str,
+    _wait_reply: bool,
+    _request_id: u64,
+    _deadline: Instant,
+) -> Result<()> {
+    bail!("当前平台不支持 mpv IPC");
+}
 
 pub struct MpvController { // 定义结构体 MpvController
     executable: Option<PathBuf>, // 字段/参数 executable
     child: Option<Child>, // 字段/参数 child
     ipc_path: Option<String>, // 字段/参数 ipc_path
     last_referer: Option<String>, // 上一次启动 mpv 使用的 Referer
+    #[cfg(unix)]
+    last_mpv_mouse: Option<(i64, i64)>,
     sequence: u64, // 字段/参数 sequence
     fullscreen: bool, // 字段/参数 fullscreen
     stuck: StuckProcessTracker<Child>, // 字段/参数 stuck
@@ -301,6 +409,8 @@ impl MpvController { // 实现方法或特征
             child: None, // 字段/参数 child
             ipc_path: None, // 字段/参数 ipc_path
             last_referer: None, // 字段/参数 last_referer
+            #[cfg(unix)]
+            last_mpv_mouse: None,
             sequence: 0, // 字段/参数 sequence
             fullscreen: true, // 字段/参数 fullscreen
             stuck: StuckProcessTracker::new(), // 字段/参数 stuck
@@ -371,14 +481,28 @@ impl MpvController { // 实现方法或特征
         let executable = self // 绑定变量 executable
             .executable // 调用方法 executable
             .clone() // 克隆数据
-            .context("未找到 mpv，可通过 YSP_MPV 指定 mpv.exe 路径")?; // 错误处理与转换
+            .context(if cfg!(windows) {
+                "未找到 mpv，可通过 YSP_MPV 指定 mpv.exe 路径"
+            } else {
+                "未找到 mpv，请安装 mpv 或通过 YSP_MPV 指定可执行文件路径"
+            })?; // 错误处理与转换
 
         self.sequence = self.sequence.wrapping_add(1); // 赋值 self.sequence
+        #[cfg(windows)]
         let ipc_path = format!( // 绑定变量 ipc_path
             r"\\.\pipe\ysp-live-{}-{}", // 执行语句
             std::process::id(), // 字段/参数 std
             self.sequence // 执行语句
         ); // 执行语句
+        #[cfg(unix)]
+        let ipc_path = {
+            let path = std::env::temp_dir()
+                .join(format!("ysp-live-{}-{}.sock", std::process::id(), self.sequence));
+            let _ = std::fs::remove_file(&path);
+            path.to_string_lossy().into_owned()
+        };
+        #[cfg(not(any(windows, unix)))]
+        let ipc_path = String::new();
 
         let origin = referer.trim_end_matches('/');
         let header_fields = if referer == "https://yangshipin.cn/" {
@@ -409,8 +533,10 @@ impl MpvController { // 实现方法或特征
             .arg("--input-default-bindings=no") // 调用方法 arg
             .arg("--keep-open=no") // 调用方法 arg
             .arg("--idle=no") // 调用方法 arg
-            .arg("--hwdec=auto-safe") // 调用方法 arg
-            .arg("--vo=gpu-next") // 调用方法 arg
+            .arg("--hwdec=auto-safe"); // 调用方法 arg
+        #[cfg(windows)]
+        command.arg("--vo=gpu-next");
+        command
             .arg("--cache=yes") // 调用方法 arg
             .arg("--demuxer-max-bytes=128MiB") // 调用方法 arg
             .arg("--network-timeout=15") // 调用方法 arg
@@ -436,18 +562,31 @@ impl MpvController { // 实现方法或特征
         assign_to_kill_on_close_job(&child); // 调用 assign_to_kill_on_close_job
         let process_id = child.id(); // 绑定变量 process_id
 
-        if !wait_for_window(process_id, Duration::from_secs(3)) { // 条件判断
+        #[cfg(windows)]
+        let ready = wait_for_window(process_id, Duration::from_secs(3));
+        #[cfg(not(windows))]
+        let ready = {
+            let _ = process_id;
+            wait_for_ipc_socket(&mut child, &ipc_path, Duration::from_millis(1500))
+        };
+        if !ready { // 条件判断
             self.terminate_child(child, Some(&ipc_path)); // 调用 terminate_child
             bail!("新播放器窗口未就绪，已清理启动失败的播放器"); // 立即返回错误
         } // 结束代码块
         std::thread::sleep(Duration::from_millis(100)); // 字段/参数 std
         if let Ok(Some(status)) = child.try_wait() { // 模式匹配条件分支
+            #[cfg(unix)]
+            let _ = std::fs::remove_file(&ipc_path);
             bail!("新播放器提前退出（{status}）"); // 立即返回错误
         } // 结束代码块
 
         self.child = Some(child); // 赋值 self.child
         self.ipc_path = Some(ipc_path); // 赋值 self.ipc_path
         self.last_referer = Some(referer.to_string()); // 赋值 self.last_referer
+        #[cfg(unix)]
+        {
+            self.last_mpv_mouse = None;
+        }
         self.fullscreen = true; // 赋值 self.fullscreen
 
         logging::info(&format!( // 字段/参数 logging
@@ -477,6 +616,35 @@ impl MpvController { // 实现方法或特征
         }); // 结束代码块
         Ok(()) // 返回成功结果
     } // 结束代码块
+
+    pub fn poll_mouse_activity(&mut self) -> bool {
+        #[cfg(unix)]
+        {
+            let Some(pipe) = self.ipc_path.clone() else {
+                return false;
+            };
+            let payload = build_ipc_command(&["get_property", "mouse-pos"], 3);
+            let Some(line) = query_unix_ipc_line(&pipe, &payload, 3, Duration::from_millis(80))
+            else {
+                return false;
+            };
+            let Some((x, y, hover)) = parse_mouse_pos_reply(&line, 3) else {
+                return false;
+            };
+            if !hover {
+                return false;
+            }
+            let moved = self
+                .last_mpv_mouse
+                .is_some_and(|(lx, ly)| (x - lx).abs() >= 3 || (y - ly).abs() >= 3);
+            self.last_mpv_mouse = Some((x, y));
+            moved
+        }
+        #[cfg(not(unix))]
+        {
+            false
+        }
+    }
 
     pub fn window_rect(&self) -> Option<WindowRect> { // 定义公开函数 window_rect
         #[cfg(windows)] // 条件编译属性
@@ -525,15 +693,28 @@ impl MpvController { // 实现方法或特征
             )); // 执行语句
             self.stuck.record(child); // 执行语句
         } // 结束代码块
+        #[cfg(unix)]
+        if let Some(socket) = ipc_path {
+            let _ = std::fs::remove_file(socket);
+        }
     } // 结束代码块
 
     pub fn stop(&mut self) { // 定义公开函数 stop
         let child = self.child.take(); // 绑定变量 child
         let ipc_path = self.ipc_path.take(); // 绑定变量 ipc_path
         self.last_referer = None;
+        #[cfg(unix)]
+        {
+            self.last_mpv_mouse = None;
+        }
         if let Some(child) = child { // 模式匹配条件分支
             self.terminate_child(child, ipc_path.as_deref()); // 调用 terminate_child
-        } // 结束代码块
+        } else {
+            #[cfg(unix)]
+            if let Some(socket) = ipc_path.as_deref() {
+                let _ = std::fs::remove_file(socket);
+            }
+        }
     } // 结束代码块
 } // 结束代码块
 
@@ -651,24 +832,33 @@ fn mpv_window_rect(process_id: u32) -> Option<WindowRect> { // 定义函数 mpv_
     }) // 结束代码块
 } // 结束代码块
 
+#[cfg(windows)]
 fn wait_for_window(process_id: u32, timeout: Duration) -> bool { // 定义函数 wait_for_window
-    #[cfg(windows)] // 条件编译属性
-    { // 开始代码块
-        let deadline = Instant::now() + timeout; // 绑定变量 deadline
-        while Instant::now() < deadline { // 条件循环
-            if mpv_window_rect(process_id).is_some() { // 条件判断
-                return true; // 返回结果
-            } // 结束代码块
-            std::thread::sleep(Duration::from_millis(25)); // 字段/参数 std
+    let deadline = Instant::now() + timeout; // 绑定变量 deadline
+    while Instant::now() < deadline { // 条件循环
+        if mpv_window_rect(process_id).is_some() { // 条件判断
+            return true; // 返回结果
         } // 结束代码块
-        false // 布尔常量值
+        std::thread::sleep(Duration::from_millis(25)); // 字段/参数 std
     } // 结束代码块
-    #[cfg(not(windows))] // 条件编译属性
-    { // 开始代码块
-        let _ = (process_id, timeout); // 绑定变量 _
-        true // 布尔常量值
-    } // 结束代码块
+    false // 布尔常量值
 } // 结束代码块
+
+#[cfg(not(windows))]
+fn wait_for_ipc_socket(child: &mut Child, ipc_path: &str, timeout: Duration) -> bool {
+    let deadline = Instant::now() + timeout;
+    let socket = Path::new(ipc_path);
+    while Instant::now() < deadline {
+        if matches!(child.try_wait(), Ok(Some(_))) {
+            return false;
+        }
+        if socket.exists() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    socket.exists()
+}
 
 #[cfg(test)] // 仅测试环境编译
 mod tests { // 声明子模块 tests
@@ -730,6 +920,39 @@ mod tests { // 声明子模块 tests
         assert!(err.contains("invalid parameter"), "got: {err}"); // 断言校验结果
         assert!(parse_ipc_reply("not json", 1).is_none()); // 断言校验结果
     } // 结束代码块
+
+    #[test]
+    fn parse_mouse_pos_reply_extracts_coordinates_and_hover() {
+        assert_eq!(
+            parse_mouse_pos_reply(
+                r#"{"data":{"x":320,"y":180,"hover":true},"request_id":3,"error":"success"}"#,
+                3
+            ),
+            Some((320, 180, true))
+        );
+        assert_eq!(
+            parse_mouse_pos_reply(
+                r#"{"data":{"x":10,"y":20},"request_id":3,"error":"success"}"#,
+                3
+            ),
+            Some((10, 20, false))
+        );
+        assert_eq!(
+            parse_mouse_pos_reply(
+                r#"{"data":{"x":10,"y":20,"hover":true},"request_id":2,"error":"success"}"#,
+                3
+            ),
+            None
+        );
+        assert_eq!(
+            parse_mouse_pos_reply(
+                r#"{"data":null,"request_id":3,"error":"property unavailable"}"#,
+                3
+            ),
+            None
+        );
+        assert_eq!(parse_mouse_pos_reply("invalid", 3), None);
+    }
 
     #[test] // 单元测试用例标记
     fn stuck_tracker_blocks_spawn_until_reaped_and_caps_entries() { // 定义函数 stuck_tracker_blocks_spawn_until_reaped_and_caps_entries

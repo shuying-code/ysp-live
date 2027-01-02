@@ -24,7 +24,9 @@ unsafe extern "system" fn mouse_hook(code: i32, wparam: usize, lparam: isize) ->
 } // 结束代码块
 
 pub struct ClickWatcher { // 定义结构体 ClickWatcher
+    #[cfg(windows)]
     left_down: bool, // 字段/参数 left_down
+    #[cfg(windows)]
     last_cursor: Option<(i32, i32)>, // 字段/参数 last_cursor
     #[cfg(windows)] // 条件编译属性
     hook: Option<windows_sys::Win32::UI::WindowsAndMessaging::HHOOK>, // 字段/参数 hook
@@ -47,10 +49,7 @@ impl Default for ClickWatcher { // 实现方法或特征
         } // 结束代码块
         #[cfg(not(windows))] // 条件编译属性
         { // 开始代码块
-            Self { // 构造或分支 Self
-                left_down: false, // 字段/参数 left_down
-                last_cursor: None, // 字段/参数 last_cursor
-            } // 结束代码块
+            Self {} // 构造或分支 Self
         } // 结束代码块
     } // 结束代码块
 } // 结束代码块

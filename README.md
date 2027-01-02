@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <b>Android TV · Android 手机 · iPhone / iPad · Windows 直播客户端</b><br>
+  <b>Android TV · Android 手机 · iPhone / iPad · Windows · macOS · Linux 直播客户端</b><br>
   隐藏 WebView 完成官方鉴权，原生播放器负责已验证码流，官方页内播放兜底。
 </p>
 
@@ -24,7 +24,7 @@
   <a href="https://github.com/shuying-code/ysp-live/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/shuying-code/ysp-live/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Release Build" src="https://github.com/shuying-code/ysp-live/actions/workflows/release.yml/badge.svg">
   <img alt="Rust" src="https://img.shields.io/badge/Rust-1.85%2B-orange?logo=rust">
-  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Windows-2f6fed">
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Android%20%7C%20iOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-2f6fed">
   <img alt="Android" src="https://img.shields.io/badge/Android-6.0%2B-3DDC84?logo=android&logoColor=white">
   <img alt="iOS" src="https://img.shields.io/badge/iOS-17.0%2B-000000?logo=apple&logoColor=white">
   <img alt="License" src="https://img.shields.io/badge/license-MIT-green">
@@ -50,7 +50,7 @@
 
 ## 功能
 
-- **央视 / 卫视直播入口**：内置 64 路频道种子（40 路央视、24 路卫视），应用过滤 VIP/付费档后展示 51 路免费频道。
+- **多源直播入口**：内置 85 路频道种子（40 路央视、24 路卫视、18 路广东荔枝网、3 路凤凰秀），应用过滤 VIP/付费档后展示 72 路免费频道。
 - **不伪造官方鉴权**：隐藏 WebView 加载央视频官方页面，让官方 JavaScript 自己完成 `cKey`、`signature`、`token`、`ysign` 等易变逻辑。
 - **原生播放 + 官方回退**：已验证频道把 `get_live_info` 的 HLS 地址交给 libmpv/AVPlayer/mpv；其他频道保留官方页内播放器，不把未验证码流强行交给原生解码。
 - **Android 双形态**：手机使用 `LAUNCHER` + `TextureView`，电视使用 `LEANBACK_LAUNCHER` + `SurfaceView`；共享同一套频道、鉴权和播放逻辑。
@@ -192,11 +192,13 @@ flowchart BT
 
 | 平台 | 入口 | 播放后端 | 当前状态 |
 |---|---|---|---|
-| **Android 手机** | `PhoneMainActivity` / LAUNCHER | 隐藏 WebView + libmpv / 官方播放器 | ✅ 已在 Redmi K30S Ultra 真机验证 |
+| **Android 手机 / 平板** | `PhoneMainActivity` / LAUNCHER | 隐藏 WebView + libmpv / 官方播放器 | ✅ 已在 Redmi K30S Ultra 真机验证（`arm64-v8a` / `armeabi-v7a` / `x86_64`） |
 | **Android TV** | `TvMainActivity` / LEANBACK_LAUNCHER | 隐藏 WebView + libmpv / 官方播放器 | 🧪 代码与构建完成，TV 真机与 D-pad 仍需矩阵验收 |
-| **Android Kiosk** | `kiosk` 变体 + HOME alias | 同 Android | 🧪 可选变体，需专用设备默认桌面验证 |
-| **iPhone / iPad** | SwiftUI + WKWebView | AVPlayer / 官方播放器 | ✅ GitHub Actions 可构建；部分频道已在 iPhone Air 验证，未做 51/51 全量 |
-| **Windows x64** | `ysp-desktop` | WebView2 + 外部 mpv | 🧪 50/51 免费频道实测通过，需本机安装 mpv |
+| **Android Kiosk** | `kiosk` 变体 + HOME alias | 同 Android | 🧪 可选变体，随 Release 提供 `arm64-v8a` 预览包 |
+| **iPhone / iPad** | SwiftUI + WKWebView | AVPlayer / 官方播放器 | ✅ GitHub Actions 可构建；部分频道已在 iPhone Air 验证 |
+| **Windows x64** | `ysp-desktop` | WebView2 + 可选外部 mpv | ✅ 50/51 央视频道实测通过；未装 mpv 时自动回退内置官方播放器 |
+| **macOS Universal (arm64 + x86_64)** | `YSP Live.app` / `ysp-desktop` | WKWebView + 可选外部 mpv | 🧪 已完成跨平台适配与 GitHub Actions 自动打包（未签名 `.dmg` / `.tar.gz`） |
+| **Linux x64** | `ysp-desktop` | WebKit2GTK + 可选外部 mpv | 🧪 已完成跨平台适配与 GitHub Actions 自动打包（`.AppImage` / `.deb` / `.tar.gz`） |
 
 ---
 
@@ -273,11 +275,13 @@ open YspLive.xcodeproj
 
 Windows 用户通过 Sideloadly 侧载未签名 IPA 的步骤见 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md)。
 
-### 5. macOS / Linux（Rust 核心库）
+### 5. macOS / Linux（桌面端 & Rust 核心库）
 
 ```bash
-# macOS / Linux 可直接编译与测试共享核心 crate
-cargo test -p ysp-core
+# macOS / Linux 编译桌面端（Ubuntu/Debian 需先装 GTK3 与 WebKit2GTK 4.1 开发包）
+# sudo apt-get install -y pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libxdo-dev
+cargo test --workspace --exclude ysp-android-jni
+cargo build --release -p ysp-desktop
 ```
 
 ---
@@ -288,15 +292,20 @@ cargo test -p ysp-core
 
 | 平台 | 架构 | 产物 | 说明 |
 |---|---|---|---|
-| Android TV / 手机 | arm64-v8a | [ysp-live-android-arm64.apk](https://github.com/shuying-code/ysp-live/releases/latest/download/ysp-live-android-arm64.apk) | Android 6.0+；**调试签名预览包**，可直接侧载 |
-| Android 老设备 / 32 位盒子 | armeabi-v7a | [ysp-live-android-armv7.apk](https://github.com/shuying-code/ysp-live/releases/latest/download/ysp-live-android-armv7.apk) | Android 6.0+；适合 32 位 ARM 老电视/盒子；**调试签名预览包** |
-| iPhone / iPad | arm64 | [ysp-live-ios-unsigned.ipa](https://github.com/shuying-code/ysp-live/releases/latest/download/ysp-live-ios-unsigned.ipa) | iOS 17+；**未签名 IPA**，需 Sideloadly / AltStore / Xcode 自行签名 |
-| 校验文件 | — | [SHA256SUMS.txt](https://github.com/shuying-code/ysp-live/releases/latest/download/SHA256SUMS.txt) | 下载后建议先校验 |
+| **Windows** | x64 | `ysp-live-windows-x64-setup.exe` / `.zip` / `.exe` | 安装包、便携包与单文件版；需 WebView2 Runtime，未装 `mpv` 自动回退内置官方播放器 |
+| **macOS** | Universal (`arm64` + `x86_64`) | `ysp-live-macos-universal.dmg` / `.tar.gz` | ad-hoc 未签名预览包；首次打开如遇 Gatekeeper 提示可在「隐私与安全性」放行 |
+| **Linux** | x64 | `ysp-live-linux-x64.AppImage` / `.deb` / `.tar.gz` | 依赖 `libwebkit2gtk-4.1-0` / `libgtk-3-0`；推荐安装 `mpv` 以获得原生解码 |
+| **Android TV / 手机** | `arm64-v8a` | `ysp-live-android-arm64.apk` | Android 6.0+；**调试签名预览包**，可直接侧载 |
+| **Android Kiosk** | `arm64-v8a` | `ysp-live-android-kiosk-arm64.apk` | 含 HOME alias，适合专用电视/盒子场景；**调试签名预览包** |
+| **Android 老设备 / 32 位盒子** | `armeabi-v7a` | `ysp-live-android-armv7.apk` | Android 6.0+；适合 32 位 ARM 老电视/盒子；**调试签名预览包** |
+| **Android 模拟器 / x86_64 平板** | `x86_64` | `ysp-live-android-x86_64.apk` | Android 6.0+；适合模拟器与 x86_64 设备；**调试签名预览包** |
+| **iPhone / iPad** | `arm64` | `ysp-live-ios-unsigned.ipa` | iOS 17+；**未签名 IPA**，需 Sideloadly / AltStore / Xcode 自行签名 |
+| **校验文件** | — | `SHA256SUMS.txt` | 下载后建议先校验 |
 
-- **统一发布工作流**：`.github/workflows/release.yml`（`Release Build`）支持手动触发（自动递增 `vXX.XX.XX` 标签）及 `vXX.XX.XX` 标签触发，并行构建 Android `arm64-v8a` / `armeabi-v7a` 调试签名 APK 与 iOS 未签名 IPA，自动生成 `SHA256SUMS.txt` 并附加到 Release。
+- **统一发布工作流**：`.github/workflows/release.yml`（`Release Build`）支持手动触发（自动递增 `vXX.XX.XX` 标签）及 `vXX.XX.XX` 标签触发，并行构建 Windows、macOS Universal、Linux x64、Android（`arm64-v8a` standard/kiosk、`armeabi-v7a`、`x86_64`）与 iOS 未签名 IPA，自动生成 `SHA256SUMS.txt` 并附加到 Release。
 - **Android 签名提示**：当前 APK 使用调试证书签名，适合预览与真机验证；不同调试证书之间不能直接覆盖安装。
 - **iOS 签名提示**：未签名 IPA 不含 Apple 开发者证书，免费 Apple ID 签名通常 7 天后过期。
-- **Windows**：`ysp-desktop` 需本机安装 mpv 与 WebView2 Runtime，暂未打入本次 Release 安装包。
+- **桌面端 `mpv` 为可选项**：未检测到 `mpv`（且未设置 `YSP_MPV`）时，Windows / macOS / Linux 桌面端会自动回退到内置官方 WebView 播放器，开箱即可观看；安装 `mpv` 或指定 `YSP_MPV` 后可对支持的未加密 HLS 频道启用原生解码。
 
 ---
 
@@ -304,7 +313,7 @@ cargo test -p ysp-core
 
 - **Android 手机 / TV**：下载对应架构 APK 侧载安装；手机点击打开频道抽屉，电视用遥控器方向键唤起频道列表、上下切台、右键看当天节目单、左键返回。
 - **iPhone / iPad**：按 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) 或 Xcode 签名安装 `ysp-live-ios-unsigned.ipa`。
-- **Windows 桌面端**：运行 `ysp-desktop.exe --channel CCTV1`（或 `--pid <pid>`、`--list-channels`）；移动鼠标可呼出频道/节目单、窗口控制和清晰度菜单。
+- **Windows / macOS / Linux 桌面端**：启动安装包或可执行文件（命令行支持 `--channel CCTV1`、`--pid <pid>`、`--list-channels`）；移动鼠标可呼出频道/节目单、窗口控制和清晰度菜单，按 `Esc` 收起、`Ctrl+Q` / `Cmd+Q` 退出。
 
 ---
 

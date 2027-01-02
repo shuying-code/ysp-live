@@ -10,6 +10,8 @@ use tao::event::{Event, WindowEvent}; // 引入模块 tao::event::
 use tao::event_loop::{ControlFlow, EventLoop}; // 引入模块 tao::event_loop::
 #[cfg(windows)] // 条件编译属性
 use tao::platform::windows::{WindowBuilderExtWindows, WindowExtWindows}; // 引入模块 tao::platform::windows::
+#[cfg(target_os = "linux")]
+use tao::platform::unix::{WindowBuilderExtUnix, WindowExtUnix};
 use tao::window::{Fullscreen, Window, WindowBuilder}; // 引入模块 tao::window::
 use url::Url; // 引入模块 url::Url
 use wry::{NewWindowResponse, PermissionResponse, WebView, WebViewBuilder}; // 引入模块 wry::
@@ -21,8 +23,10 @@ use ysp_core::{
 use ysp_core::domain::transition; // 引入模块 ysp_core::domain::transition
 use ysp_desktop_mpv::logging; // 引入模块 ysp_desktop_mpv::logging
 use ysp_desktop_mpv::mpv::MpvController; // 引入模块 ysp_desktop_mpv::mpv::MpvController
+#[cfg(windows)]
 use ysp_desktop_ui::click::{ // 引入模块 ysp_desktop_ui::click::
-    cursor_inside_window, cursor_over_process, foreground_belongs_to, ClickWatcher, // 执行语句
+    cursor_inside_window, cursor_over_any_process, cursor_over_process, foreground_belongs_to,
+    ClickWatcher,
 }; // 结束代码块
 use ysp_desktop_ui::controls::{self, ControlsMessage}; // 引入模块 ysp_desktop_ui::controls::
 use ysp_desktop_ui::drawer::{self, DrawerMessage, DrawerState}; // 引入模块 ysp_desktop_ui::drawer::
@@ -38,6 +42,93 @@ const TRANSITION_TIMEOUT: Duration = Duration::from_secs(20); // 定义常量 TR
 const TRANSITION_NATIVE_SETTLE: Duration = Duration::from_millis(900); // 定义常量 TRANSITION_NATIVE_SETTLE
 const TRANSITION_RAISE_INTERVAL: Duration = Duration::from_millis(250); // 定义常量 TRANSITION_RAISE_INTERVAL
 const MAX_BRIDGE_MESSAGE_LEN: usize = 256 * 1024; // 定义常量 MAX_BRIDGE_MESSAGE_LEN
+
+#[cfg(not(windows))]
+const DESKTOP_INTERACTION_SCRIPT: &str = r#"
+(function () {
+  if (window.__yspDesktopInteractionInstalled) return;
+  window.__yspDesktopInteractionInstalled = true;
+  var lastX = -1;
+  var lastY = -1;
+  var lastSent = 0;
+  function send(type) {
+    try {
+      if (window.ipc && typeof window.ipc.postMessage === "function") {
+        window.ipc.postMessage(JSON.stringify({ type: type }));
+      }
+    } catch (_) {}
+  }
+  document.addEventListener("mousemove", function (event) {
+    var now = Date.now();
+    if (now - lastSent < 250) return;
+    if (lastX >= 0 && Math.abs(event.clientX - lastX) < 3 && Math.abs(event.clientY - lastY) < 3) {
+      return;
+    }
+    lastX = event.clientX;
+    lastY = event.clientY;
+    lastSent = now;
+    send("host_pointer");
+  }, { capture: true, passive: true });
+  document.addEventListener("mousedown", function (event) {
+    if (event.button === 0) send("host_click");
+  }, { capture: true, passive: true });
+  document.addEventListener("keydown", function (event) {
+    if (event.key === "Escape") send("host_escape");
+    if ((event.ctrlKey || event.metaKey) && String(event.key || "").toLowerCase() === "q") {
+      send("host_exit");
+    }
+  }, true);
+})();
+"#;
+
+#[cfg(not(windows))]
+#[derive(Debug, Clone, Copy)]
+enum HostUiSignal {
+    Pointer,
+    Click,
+    Escape,
+    Exit,
+}
+
+#[cfg(not(windows))]
+fn parse_host_ui_signal(raw: &str) -> Option<HostUiSignal> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    match value.get("type")?.as_str()? {
+        "host_pointer" => Some(HostUiSignal::Pointer),
+        "host_click" => Some(HostUiSignal::Click),
+        "host_escape" => Some(HostUiSignal::Escape),
+        "host_exit" => Some(HostUiSignal::Exit),
+        _ => None,
+    }
+}
+
+fn build_webview(builder: WebViewBuilder<'_>, window: &Window) -> wry::Result<WebView> {
+    #[cfg(target_os = "linux")]
+    {
+        use wry::WebViewBuilderExtUnix;
+        if let Some(vbox) = window.default_vbox() {
+            builder.build_gtk(vbox)
+        } else {
+            builder.build_gtk(window.gtk_window())
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        builder.build(window)
+    }
+}
+
+fn is_cursor_inside_window(window: &Window) -> bool {
+    #[cfg(windows)]
+    {
+        cursor_inside_window(window.hwnd())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+        false
+    }
+}
 
 static GUI_STARTED: AtomicBool = AtomicBool::new(false); // 定义静态变量 GUI_STARTED
 
@@ -169,14 +260,17 @@ pub fn run() -> Result<()> { // 定义公开函数 run
     )); // 执行语句
 
     let event_loop = EventLoop::new(); // 绑定变量 event_loop
-    let window = WindowBuilder::new() // 绑定变量 window
+    let main_window_builder = WindowBuilder::new() // 绑定变量 window
         .with_title("YSP Live Auth Bridge") // 调用方法 with_title
         .with_inner_size(LogicalSize::new( // 调用方法 with_inner_size
             if config.visible { 960.0 } else { 2.0 }, // 条件判断
             if config.visible { 540.0 } else { 2.0 }, // 条件判断
         )) // 执行语句
         .with_visible(config.visible) // 调用方法 with_visible
-        .with_decorations(config.visible) // 调用方法 with_decorations
+        .with_decorations(config.visible); // 调用方法 with_decorations
+    #[cfg(target_os = "linux")]
+    let main_window_builder = main_window_builder.with_cursor_moved_event(true);
+    let window = main_window_builder
         .build(&event_loop) // 调用方法 build
         .context("创建窗口失败")?; // 错误处理与转换
 
@@ -185,14 +279,15 @@ pub fn run() -> Result<()> { // 定义公开函数 run
     } // 结束代码块
 
     let mut mpv = MpvController::new(); // 声明可变变量 mpv
-    ysp_desktop_mpv::mpv::assert_mpv_available(&mpv)?; // 字段/参数 ysp_desktop_mpv
-    if mpv.executable().is_none() { // 条件判断
-        bail!("mpv unavailable"); // 立即返回错误
-    } // 结束代码块
+    if std::env::var_os("YSP_MPV").is_some() {
+        ysp_desktop_mpv::mpv::assert_mpv_available(&mpv)?;
+    } else if mpv.executable().is_none() {
+        logging::warn("未检测到 mpv，将自动使用内置官方播放器播放全部频道（安装 mpv 或设置 YSP_MPV 可启用原生播放）");
+    }
 
     let screen = screen_bounds(&event_loop); // 绑定变量 screen
     let (drawer_position, drawer_size) = drawer_geometry(screen); // 解构绑定变量
-    let mut drawer_builder = WindowBuilder::new() // 声明可变变量 drawer_builder
+    let drawer_builder = WindowBuilder::new() // 声明可变变量 drawer_builder
         .with_title("YSP Live 频道") // 调用方法 with_title
         .with_inner_size(drawer_size) // 调用方法 with_inner_size
         .with_position(drawer_position) // 调用方法 with_position
@@ -201,10 +296,8 @@ pub fn run() -> Result<()> { // 定义公开函数 run
         .with_decorations(false) // 调用方法 with_decorations
         .with_resizable(false) // 调用方法 with_resizable
         .with_always_on_top(true); // 调用方法 with_always_on_top
-    #[cfg(windows)] // 条件编译属性
-    { // 开始代码块
-        drawer_builder = drawer_builder.with_skip_taskbar(true); // 赋值 drawer_builder
-    } // 结束代码块
+    #[cfg(any(windows, target_os = "linux"))] // 条件编译属性
+    let drawer_builder = drawer_builder.with_skip_taskbar(true); // 赋值 drawer_builder
     let drawer_window = drawer_builder // 绑定变量 drawer_window
         .build(&event_loop) // 调用方法 build
         .context("创建频道抽屉窗口失败")?; // 错误处理与转换
@@ -212,7 +305,7 @@ pub fn run() -> Result<()> { // 定义公开函数 run
     let drawer_window_id = drawer_window.id(); // 绑定变量 drawer_window_id
 
     let (controls_position, controls_size) = controls_geometry(screen); // 解构绑定变量
-    let mut controls_builder = WindowBuilder::new() // 声明可变变量 controls_builder
+    let controls_builder = WindowBuilder::new() // 声明可变变量 controls_builder
         .with_title("YSP Live 控制") // 调用方法 with_title
         .with_inner_size(controls_size) // 调用方法 with_inner_size
         .with_position(controls_position) // 调用方法 with_position
@@ -221,10 +314,8 @@ pub fn run() -> Result<()> { // 定义公开函数 run
         .with_decorations(false) // 调用方法 with_decorations
         .with_resizable(false) // 调用方法 with_resizable
         .with_always_on_top(true); // 调用方法 with_always_on_top
-    #[cfg(windows)] // 条件编译属性
-    { // 开始代码块
-        controls_builder = controls_builder.with_skip_taskbar(true); // 赋值 controls_builder
-    } // 结束代码块
+    #[cfg(any(windows, target_os = "linux"))] // 条件编译属性
+    let controls_builder = controls_builder.with_skip_taskbar(true); // 赋值 controls_builder
     let controls_window = controls_builder // 绑定变量 controls_window
         .build(&event_loop) // 调用方法 build
         .context("创建右上角控制条窗口失败")?; // 错误处理与转换
@@ -232,7 +323,7 @@ pub fn run() -> Result<()> { // 定义公开函数 run
     let controls_window_id = controls_window.id(); // 绑定变量 controls_window_id
 
     let (quality_position, quality_size) = quality_geometry(screen); // 解构绑定变量
-    let mut quality_builder = WindowBuilder::new() // 声明可变变量 quality_builder
+    let quality_builder = WindowBuilder::new() // 声明可变变量 quality_builder
         .with_title("YSP Live 清晰度") // 调用方法 with_title
         .with_inner_size(quality_size) // 调用方法 with_inner_size
         .with_position(quality_position) // 调用方法 with_position
@@ -241,17 +332,15 @@ pub fn run() -> Result<()> { // 定义公开函数 run
         .with_decorations(false) // 调用方法 with_decorations
         .with_resizable(false) // 调用方法 with_resizable
         .with_always_on_top(true); // 调用方法 with_always_on_top
-    #[cfg(windows)] // 条件编译属性
-    { // 开始代码块
-        quality_builder = quality_builder.with_skip_taskbar(true); // 赋值 quality_builder
-    } // 结束代码块
+    #[cfg(any(windows, target_os = "linux"))] // 条件编译属性
+    let quality_builder = quality_builder.with_skip_taskbar(true); // 赋值 quality_builder
     let quality_window = quality_builder // 绑定变量 quality_window
         .build(&event_loop) // 调用方法 build
         .context("创建右下角清晰度窗口失败")?; // 错误处理与转换
     quality_window.set_visible(false); // 执行语句
     let quality_window_id = quality_window.id(); // 绑定变量 quality_window_id
 
-    let mut transition_builder = WindowBuilder::new() // 声明可变变量 transition_builder
+    let transition_builder = WindowBuilder::new() // 声明可变变量 transition_builder
         .with_title("YSP Live 切换") // 调用方法 with_title
         .with_inner_size(PhysicalSize::new(screen.width, screen.height)) // 调用方法 with_inner_size
         .with_position(PhysicalPosition::new(screen.x, screen.y)) // 调用方法 with_position
@@ -261,10 +350,8 @@ pub fn run() -> Result<()> { // 定义公开函数 run
         .with_decorations(false) // 调用方法 with_decorations
         .with_resizable(false) // 调用方法 with_resizable
         .with_always_on_top(true); // 调用方法 with_always_on_top
-    #[cfg(windows)] // 条件编译属性
-    { // 开始代码块
-        transition_builder = transition_builder.with_skip_taskbar(true); // 赋值 transition_builder
-    } // 结束代码块
+    #[cfg(any(windows, target_os = "linux"))] // 条件编译属性
+    let transition_builder = transition_builder.with_skip_taskbar(true); // 赋值 transition_builder
     let transition_window = transition_builder // 绑定变量 transition_window
         .build(&event_loop) // 调用方法 build
         .context("创建切台过渡窗口失败")?; // 错误处理与转换
@@ -272,6 +359,10 @@ pub fn run() -> Result<()> { // 定义公开函数 run
 
     let inbox = Arc::new(Inbox::new()); // 绑定变量 inbox
     let handler_inbox = Arc::clone(&inbox); // 绑定变量 handler_inbox
+    #[cfg(not(windows))]
+    let host_ui_inbox = Arc::new(Inbox::new());
+    #[cfg(not(windows))]
+    let handler_host_ui_inbox = Arc::clone(&host_ui_inbox);
     let ipc = move |request: wry::http::Request<String>| { // 绑定变量 ipc
         let raw = request.body(); // 绑定变量 raw
         if raw.len() > MAX_BRIDGE_MESSAGE_LEN { // 条件判断
@@ -282,6 +373,11 @@ pub fn run() -> Result<()> { // 定义公开函数 run
             logging::warn("拒绝来源不在白名单内的鉴权桥消息"); // 字段/参数 logging
             return; // 返回结果
         } // 结束代码块
+        #[cfg(not(windows))]
+        if let Some(signal) = parse_host_ui_signal(raw) {
+            handler_host_ui_inbox.push(signal);
+            return;
+        }
         match BridgeEvent::from_ipc(raw) { // 模式匹配分支
             Ok(event) => handler_inbox.push(event), // 返回成功结果
             Err(error) => { // 返回错误结果
@@ -290,53 +386,69 @@ pub fn run() -> Result<()> { // 定义公开函数 run
         } // 结束代码块
     }; // 结束代码块
 
+    #[cfg(windows)]
+    let init_script = include_str!("../../../../assets/auth_bridge.js");
+    #[cfg(not(windows))]
+    let init_script = format!(
+        "{}\n{}",
+        include_str!("../../../../assets/auth_bridge.js"),
+        DESKTOP_INTERACTION_SCRIPT
+    );
+
     let builder = WebViewBuilder::new() // 绑定变量 builder
         .with_url(&config.start_url) // 调用方法 with_url
         .with_autoplay(true) // 调用方法 with_autoplay
-        .with_initialization_script(include_str!("../../../../assets/auth_bridge.js")) // 调用方法 with_initialization_script
+        .with_initialization_script(init_script) // 调用方法 with_initialization_script
         .with_ipc_handler(ipc) // 调用方法 with_ipc_handler
         .with_navigation_handler(|url| is_allowed_auth_navigation(&url)) // 调用方法 with_navigation_handler
         .with_permission_handler(|_| PermissionResponse::Deny) // 调用方法 with_permission_handler
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny) // 调用方法 with_new_window_req_handler
         .with_download_started_handler(|_, _| false); // 调用方法 with_download_started_handler
 
-    let webview = builder.build(&window).context("创建 WebView2 失败")?; // 绑定变量 webview
-    logging::info("WebView2 已创建，等待官方播放器鉴权"); // 字段/参数 logging
+    let webview = build_webview(builder, &window).context("创建 WebView 失败")?; // 绑定变量 webview
+    logging::info("WebView 已创建，等待官方播放器鉴权"); // 字段/参数 logging
 
     let drawer_inbox = Arc::new(Inbox::new()); // 绑定变量 drawer_inbox
     let drawer_handler_inbox = Arc::clone(&drawer_inbox); // 绑定变量 drawer_handler_inbox
     let drawer_ipc = move |request: wry::http::Request<String>| { // 绑定变量 drawer_ipc
         drawer_handler_inbox.push(request.body().clone()); // 执行语句
     }; // 结束代码块
-    let drawer_webview = WebViewBuilder::new() // 绑定变量 drawer_webview
-        .with_html(drawer_html) // 调用方法 with_html
-        .with_ipc_handler(drawer_ipc) // 调用方法 with_ipc_handler
-        .build(&drawer_window) // 调用方法 build
-        .context("创建频道抽屉 WebView2 失败")?; // 错误处理与转换
+    let drawer_webview = build_webview(
+        WebViewBuilder::new()
+            .with_html(drawer_html)
+            .with_ipc_handler(drawer_ipc),
+        &drawer_window,
+    )
+    .context("创建频道抽屉 WebView 失败")?;
 
     let controls_inbox = Arc::new(Inbox::new()); // 绑定变量 controls_inbox
     let controls_handler_inbox = Arc::clone(&controls_inbox); // 绑定变量 controls_handler_inbox
     let controls_ipc = move |request: wry::http::Request<String>| { // 绑定变量 controls_ipc
         controls_handler_inbox.push(request.body().clone()); // 执行语句
     }; // 结束代码块
-    let controls_webview = WebViewBuilder::new() // 绑定变量 controls_webview
-        .with_html(controls::build_actions_html()) // 调用方法 with_html
-        .with_ipc_handler(controls_ipc) // 调用方法 with_ipc_handler
-        .build(&controls_window) // 调用方法 build
-        .context("创建右上角控制条 WebView2 失败")?; // 错误处理与转换
+    let controls_webview = build_webview(
+        WebViewBuilder::new()
+            .with_html(controls::build_actions_html())
+            .with_ipc_handler(controls_ipc),
+        &controls_window,
+    )
+    .context("创建右上角控制条 WebView 失败")?;
     let quality_handler_inbox = Arc::clone(&controls_inbox); // 绑定变量 quality_handler_inbox
     let quality_ipc = move |request: wry::http::Request<String>| { // 绑定变量 quality_ipc
         quality_handler_inbox.push(request.body().clone()); // 执行语句
     }; // 结束代码块
-    let quality_webview = WebViewBuilder::new() // 绑定变量 quality_webview
-        .with_html(controls::build_quality_html()) // 调用方法 with_html
-        .with_ipc_handler(quality_ipc) // 调用方法 with_ipc_handler
-        .build(&quality_window) // 调用方法 build
-        .context("创建右下角清晰度 WebView2 失败")?; // 错误处理与转换
-    let transition_webview = WebViewBuilder::new() // 绑定变量 transition_webview
-        .with_html(transition::build_html()) // 调用方法 with_html
-        .build(&transition_window) // 调用方法 build
-        .context("创建切台过渡页面失败")?; // 错误处理与转换
+    let quality_webview = build_webview(
+        WebViewBuilder::new()
+            .with_html(controls::build_quality_html())
+            .with_ipc_handler(quality_ipc),
+        &quality_window,
+    )
+    .context("创建右下角清晰度 WebView 失败")?;
+    let transition_webview = build_webview(
+        WebViewBuilder::new().with_html(transition::build_html()),
+        &transition_window,
+    )
+    .context("创建切台过渡页面失败")?;
     logging::info("桌面交互已就绪：移动鼠标显示左侧频道、右上角按钮与右下角清晰度"); // 字段/参数 logging
 
     let deadline = config // 绑定变量 deadline
@@ -347,10 +459,16 @@ pub fn run() -> Result<()> { // 定义公开函数 run
         ..QualityFlow::default() // 链式调用
     }; // 结束代码块
     let mut drawer = DrawerState::new(initial_pid); // 声明可变变量 drawer
+    #[cfg(windows)]
     let mut mouse = ClickWatcher::new(); // 声明可变变量 mouse
+    #[cfg(windows)]
     if !mouse.hook_installed() { // 条件判断
         logging::warn("安装鼠标钩子失败，回退到轮询检测单击"); // 字段/参数 logging
     } // 结束代码块
+    #[cfg(not(windows))]
+    let mut overlay_hover_flags = [false; 3];
+    #[cfg(not(windows))]
+    let mut last_mpv_mouse_poll = Instant::now();
     let mut epg_cache: HashMap<String, (String, Vec<EpgProgram>)> = HashMap::new(); // 声明可变变量 epg_cache
     let (epg_tx, epg_rx) = mpsc::channel::<EpgResult>(); // 解构绑定变量
     let mut awaiting_live_info_since = Instant::now(); // 声明可变变量 awaiting_live_info_since
@@ -701,18 +819,74 @@ pub fn run() -> Result<()> { // 定义公开函数 run
             } // 结束代码块
         } // 结束代码块
 
+        #[cfg(not(windows))]
+        let mut signal_pointer_moved = false;
+        #[cfg(not(windows))]
+        let mut signal_clicked = false;
+        #[cfg(not(windows))]
+        while let Some(signal) = host_ui_inbox.pop() {
+            match signal {
+                HostUiSignal::Pointer => signal_pointer_moved = true,
+                HostUiSignal::Click => signal_clicked = true,
+                HostUiSignal::Escape => hide_overlays(
+                    &drawer_window,
+                    &controls_window,
+                    &quality_window,
+                    &mut drawer,
+                ),
+                HostUiSignal::Exit => {
+                    logging::info("用户退出");
+                    exiting = true;
+                    *control_flow = ControlFlow::Exit;
+                    return;
+                }
+            }
+        }
+
+        #[cfg(windows)]
         let overlay_hovered = drawer.visible // 绑定变量 overlay_hovered
-            && (cursor_inside_window(drawer_window.hwnd()) // 执行语句
-                || cursor_inside_window(controls_window.hwnd()) // 执行语句
-                || cursor_inside_window(quality_window.hwnd())); // 执行语句
+            && (is_cursor_inside_window(&drawer_window) // 执行语句
+                || is_cursor_inside_window(&controls_window) // 执行语句
+                || is_cursor_inside_window(&quality_window)); // 执行语句
+        #[cfg(not(windows))]
+        let overlay_hovered = drawer.visible
+            && (overlay_hover_flags[0]
+                || overlay_hover_flags[1]
+                || overlay_hover_flags[2]
+                || is_cursor_inside_window(&drawer_window)
+                || is_cursor_inside_window(&controls_window)
+                || is_cursor_inside_window(&quality_window));
+        #[cfg(windows)]
         let foreground_ok = // 绑定变量 foreground_ok
             foreground_belongs_to(&[std::process::id(), mpv_pid.unwrap_or_default()]); // 调用 foreground_belongs_to
+        #[cfg(not(windows))]
+        let foreground_ok = true;
+        #[cfg(windows)]
         let cursor_moved = mouse.moved(); // 绑定变量 cursor_moved
+        #[cfg(not(windows))]
+        let cursor_moved = {
+            let mut moved = signal_pointer_moved;
+            if flow.mode == PlaybackMode::Native
+                && last_mpv_mouse_poll.elapsed() >= Duration::from_millis(150)
+            {
+                last_mpv_mouse_poll = Instant::now();
+                if mpv.poll_mouse_activity() {
+                    moved = true;
+                }
+            }
+            moved
+        };
+        #[cfg(windows)]
         let cursor_on_video = if flow.mode == PlaybackMode::Official { // 绑定变量 cursor_on_video
-            ysp_desktop_ui::click::cursor_over_any_process(&[std::process::id()]) // 字段/参数 ysp_desktop_ui
+            cursor_over_any_process(&[std::process::id()]) // 字段/参数 ysp_desktop_ui
         } else { // 否则分支
             cursor_over_process(mpv_pid) // 调用 cursor_over_process
         }; // 结束代码块
+        #[cfg(not(windows))]
+        let cursor_on_video = {
+            let _ = mpv_pid;
+            true
+        };
 
         if overlay_hovered { // 条件判断
             drawer.hide_at = Some(Instant::now() + OVERLAY_AUTO_HIDE); // 赋值 drawer.hide_at
@@ -758,11 +932,14 @@ pub fn run() -> Result<()> { // 定义公开函数 run
             ); // 执行语句
         } // 结束代码块
 
+        #[cfg(windows)]
         let clicked_video = !transition.active // 绑定变量 clicked_video
             && match flow.mode { // 执行语句
                 PlaybackMode::Native => mouse.poll(mpv_pid), // 匹配分支处理
                 PlaybackMode::Official => !overlay_hovered && mouse.poll_any(&[std::process::id()]), // 匹配分支处理
             }; // 结束代码块
+        #[cfg(not(windows))]
+        let clicked_video = !transition.active && !overlay_hovered && signal_clicked;
         if clicked_video { // 条件判断
             if drawer.visible { // 条件判断
                 let just_shown = drawer // 绑定变量 just_shown
@@ -874,6 +1051,29 @@ pub fn run() -> Result<()> { // 定义公开函数 run
             &mut last_actions_signature, // 执行语句
         ); // 执行语句
         sync_quality(&quality_webview, &flow, &mut last_quality_signature); // 调用 sync_quality
+
+        #[cfg(not(windows))]
+        if let Event::WindowEvent {
+            window_id,
+            event: WindowEvent::CursorEntered { .. } | WindowEvent::CursorLeft { .. },
+            ..
+        } = &event
+        {
+            let entered = matches!(
+                event,
+                Event::WindowEvent {
+                    event: WindowEvent::CursorEntered { .. },
+                    ..
+                }
+            );
+            if *window_id == drawer_window_id {
+                overlay_hover_flags[0] = entered;
+            } else if *window_id == controls_window_id {
+                overlay_hover_flags[1] = entered;
+            } else if *window_id == quality_window_id {
+                overlay_hover_flags[2] = entered;
+            }
+        }
 
         if let Event::WindowEvent { // 模式匹配条件分支
             window_id, // 传入或列举 window_id
@@ -1004,7 +1204,7 @@ fn play_info( // 定义函数 play_info
     { // 开始代码块
         flow.index = Some(index); // 赋值 flow.index
     } // 结束代码块
-    if info.encrypted() || info.play_url.is_flv() { // 条件判断
+    if info.encrypted() || info.play_url.is_flv() || mpv.executable().is_none() { // 条件判断
         enter_official_mode(flow, mpv, webview, view); // 调用 enter_official_mode
         return Ok(()); // 返回结果
     } // 结束代码块
@@ -1073,6 +1273,8 @@ fn enter_official_mode( // 定义函数 enter_official_mode
         .unwrap_or_default(); // 调用方法 unwrap_or_default
     let reason = if flow.encrypt.is_some_and(|v| v != 0) {
         format!("加密频道 encrypt={}", flow.encrypt.unwrap_or(0))
+    } else if mpv.executable().is_none() {
+        "未安装 mpv，使用内置官方播放器".to_string()
     } else {
         "官方播放器频道".to_string()
     };
@@ -1772,14 +1974,14 @@ fn is_allowed_bridge_host(host: &str) -> bool { // 定义函数 is_allowed_bridg
 
 fn print_help() { // 定义函数 print_help
     println!( // 输出控制台信息
-        "YSP Live 隐藏 WebView + mpv 原型\n\
+        "YSP Live 桌面客户端（WebView 鉴权桥 + 可选原生 mpv 播放）\n\
          \n\
          默认加载: {DEFAULT_START_URL}\n\
          \n\
          参数:\n\
            --channel <名称>     按频道名称启动，例如 CCTV1\n\
            --pid <PID>          按频道 PID 启动\n\
-           --url <HTTPS URL>    指定 yangshipin.cn 页面\n\
+           --url <HTTPS URL>    指定受支持的官方直播页面\n\
            --debug-visible      显示 1:1 调试窗口\n\
            --run-seconds <秒>   自动退出，用于自动化验证\n\
            --list-channels      列出内置频道并退出\n\
@@ -1787,10 +1989,10 @@ fn print_help() { // 定义函数 print_help
          交互:\n\
            鼠标移动显示左侧频道与右上角控制，静止 5 秒后收起\n\
            右上角可切换清晰度、缩回窗口、进入全屏或退出\n\
-           Esc 收起控制层；Ctrl+Q 直接退出\n\
+           Esc 收起控制层；Ctrl+Q / Cmd+Q 直接退出\n\
          \n\
          环境变量:\n\
-           YSP_MPV              mpv 可执行文件路径\n\
+           YSP_MPV              mpv 可执行文件路径（未设置且未安装时自动回退内置官方播放器）\n\
            YSP_BRIDGE_VISIBLE   非空时显示鉴权 WebView\n\
            YSP_RUN_SECONDS      自动退出秒数\n" // 执行语句
     ); // 执行语句

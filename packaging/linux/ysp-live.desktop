@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=YSP Live
+GenericName=Live TV Player
+Comment=Official WebView auth bridge with optional native mpv playback
+Exec=ysp-desktop
+Icon=ysp-live
+Terminal=false
+Categories=AudioVideo;Video;TV;Player;
+Keywords=live;tv;cctv;ysp;mpv;
