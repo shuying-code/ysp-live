@@ -48,6 +48,23 @@
 
 ---
 
+<details>
+  <summary><kbd>📑 Содержание</kbd></summary>
+  <ul>
+  <li><a href="#highlights">Ключевые плюсы</a></li>
+  <li><a href="#architecture">Архитектура</a></li>
+  <li><a href="#platforms">Платформы и сборки</a></li>
+  <li><a href="#quick-start">Быстрый старт</a></li>
+  <li><a href="#features">Возможности</a></li>
+  <li><a href="#verification">Проверки и ограничения</a></li>
+  <li><a href="#faq">FAQ</a></li>
+  <li><a href="#compliance">Безопасность и соответствие</a></li>
+  <li><a href="#contributors-trends">Участники и динамика</a></li>
+  </ul>
+</details>
+
+---
+
 > [!NOTE]
 > **Статус тестирования (2026-11-22 / 2026-11-28)**  
 > - **Android**: на Redmi K30S Ultra (Android 12 / arm64) проверены воспроизведение, переключение каналов, EPG, резервные страницы CCTV и нативный libmpv. Android TV, Kiosk, 4K/8K/HDR/AVS3 и все каналы требуют дополнительного тестирования.  
@@ -208,7 +225,7 @@ ysp-live/
 ## 🚀 Быстрый старт
 
 - **Android**: установите APK нужной архитектуры через sideload. На телефоне касание открывает список каналов; на ТВ используйте стрелки пульта для списка, вверх/вниз для переключения, вправо для EPG и влево для возврата.
-- **ПК**: запустите установщик или бинарник (поддерживаются `--channel CCTV1`, `--pid <pid>`, `--list-channels`). Движение мыши открывает левую панель, управление окном и меню качества; `Esc` скрывает, `Ctrl+Q` / `Cmd+Q` завершает работу.
+- **ПК**: запустите установщик или бинарник (поддерживаются `--channel CCTV1`, `--pid <pid>`, `--list-channels`). Движение мыши открывает левую панель, управление окном и меню качества; <kbd>Esc</kbd> скрывает, <kbd>Ctrl</kbd>+<kbd>Q</kbd> / <kbd>Cmd</kbd>+<kbd>Q</kbd> завершает работу.
 - **iOS**: следуйте [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) или подпишите и установите через Xcode.
 
 <details>
@@ -386,6 +403,30 @@ cargo build --release -p ysp-desktop
 
 - 🐞 [Баг / проблема воспроизведения](https://github.com/shuying-code/ysp-live/issues/new?template=bug_report.yml) · 💡 [Идея функции](https://github.com/shuying-code/ysp-live/issues/new?template=feature_request.yml) · ❓ [Вопрос](https://github.com/shuying-code/ysp-live/issues/new?template=question.yml) · 🔐 [Уязвимость (приватно)](https://github.com/shuying-code/ysp-live/security/advisories/new)
 - 📜 [История изменений](CHANGELOG.md) · 🤝 [Вклад в проект](CONTRIBUTING.md) · 🔐 [Политика безопасности](SECURITY.md) · ⚖️ [Кодекс поведения](CODE_OF_CONDUCT.md) · 📄 [MIT License](LICENSE)
+
+---
+
+<a id="contributors-trends"></a>
+
+## 👥 Участники и динамика
+
+<a href="https://github.com/shuying-code/ysp-live/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=shuying-code/ysp-live" alt="Contributors" />
+</a>
+
+<br /><br />
+
+<details>
+  <summary><kbd>📈 Star History</kbd></summary>
+  <br />
+  <a href="https://star-history.com/#shuying-code/ysp-live&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date" width="100%" />
+    </picture>
+  </a>
+</details>
 
 <div align="center">
   <br />

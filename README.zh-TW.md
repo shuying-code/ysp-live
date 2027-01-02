@@ -48,6 +48,23 @@
 
 ---
 
+<details>
+  <summary><kbd>📑 目錄導覽</kbd></summary>
+  <ul>
+  <li><a href="#highlights">核心亮點</a></li>
+  <li><a href="#architecture">架構設計</a></li>
+  <li><a href="#platforms">平台與下載</a></li>
+  <li><a href="#quick-start">快速開始</a></li>
+  <li><a href="#features">功能詳解</a></li>
+  <li><a href="#verification">驗收與限制</a></li>
+  <li><a href="#faq">FAQ</a></li>
+  <li><a href="#compliance">安全與合規</a></li>
+  <li><a href="#contributors-trends">貢獻者與趨勢</a></li>
+  </ul>
+</details>
+
+---
+
 > [!NOTE]
 > **專案實測狀態（2026-11-22 / 2026-11-28）**  
 > - **Android**：Redmi K30S Ultra（Android 12 / arm64）完成實機播放、切台、EPG、CCTV 備選頁與原生 libmpv 驗證。Android TV、Kiosk、4K/8K/HDR/AVS3 與全部頻道仍需擴大驗證。  
@@ -208,7 +225,7 @@ ysp-live/
 ## 🚀 快速開始
 
 - **Android**：下載對應架構 APK 側載安裝；手機點擊開啟頻道抽屜，電視用遙控器方向鍵喚起清單、上下切台、右鍵看當日節目表、左鍵返回。
-- **桌面端**：啟動安裝程式或可執行檔（支援 `--channel CCTV1`、`--pid <pid>`、`--list-channels`）；移動滑鼠呼出左側抽屜、視窗控制與畫質選單，`Esc` 收合，`Ctrl+Q` / `Cmd+Q` 退出。
+- **桌面端**：啟動安裝程式或可執行檔（支援 `--channel CCTV1`、`--pid <pid>`、`--list-channels`）；移動滑鼠呼出左側抽屜、視窗控制與畫質選單，<kbd>Esc</kbd> 收合，<kbd>Ctrl</kbd>+<kbd>Q</kbd> / <kbd>Cmd</kbd>+<kbd>Q</kbd> 退出。
 - **iOS**：依 [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) 或 Xcode 簽章安裝。
 
 <details>
@@ -386,6 +403,30 @@ iOS 可使用 Sideloadly、AltStore 或 Xcode 自行簽章安裝（詳見 [ios/S
 
 - 🐞 [Bug / 播放問題](https://github.com/shuying-code/ysp-live/issues/new?template=bug_report.yml) · 💡 [功能建議](https://github.com/shuying-code/ysp-live/issues/new?template=feature_request.yml) · ❓ [使用諮詢](https://github.com/shuying-code/ysp-live/issues/new?template=question.yml) · 🔐 [私下回報安全漏洞](https://github.com/shuying-code/ysp-live/security/advisories/new)
 - 📜 [更新日誌](CHANGELOG.md) · 🤝 [貢獻指南](CONTRIBUTING.md) · 🔐 [安全政策](SECURITY.md) · ⚖️ [行為準則](CODE_OF_CONDUCT.md) · 📄 [MIT License](LICENSE)
+
+---
+
+<a id="contributors-trends"></a>
+
+## 👥 貢獻者與趨勢
+
+<a href="https://github.com/shuying-code/ysp-live/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=shuying-code/ysp-live" alt="Contributors" />
+</a>
+
+<br /><br />
+
+<details>
+  <summary><kbd>📈 Star History</kbd></summary>
+  <br />
+  <a href="https://star-history.com/#shuying-code/ysp-live&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date" width="100%" />
+    </picture>
+  </a>
+</details>
 
 <div align="center">
   <br />

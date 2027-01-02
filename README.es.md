@@ -48,6 +48,23 @@
 
 ---
 
+<details>
+  <summary><kbd>📑 Tabla de contenidos</kbd></summary>
+  <ul>
+  <li><a href="#highlights">Puntos clave</a></li>
+  <li><a href="#architecture">Arquitectura</a></li>
+  <li><a href="#platforms">Plataformas y descargas</a></li>
+  <li><a href="#quick-start">Inicio rápido</a></li>
+  <li><a href="#features">Funciones</a></li>
+  <li><a href="#verification">Pruebas y límites</a></li>
+  <li><a href="#faq">FAQ</a></li>
+  <li><a href="#compliance">Seguridad y cumplimiento</a></li>
+  <li><a href="#contributors-trends">Colaboradores y tendencias</a></li>
+  </ul>
+</details>
+
+---
+
 > [!NOTE]
 > **Estado real de pruebas (2026-11-22 / 2026-11-28)**  
 > - **Android**: verificado en Redmi K30S Ultra (Android 12 / arm64) con reproducción, cambio de canal, EPG, páginas alternativas de CCTV y libmpv nativo. Android TV, Kiosk, 4K/8K/HDR/AVS3 y el resto de canales aún requieren pruebas más amplias.  
@@ -208,7 +225,7 @@ Descarga desde la [última versión](https://github.com/shuying-code/ysp-live/re
 ## 🚀 Inicio rápido
 
 - **Android**: descarga e instala el APK de tu arquitectura. En teléfono toca para abrir el panel de canales; en TV usa las flechas del mando para abrir la lista, arriba/abajo para cambiar, derecha para la EPG del día e izquierda para volver.
-- **Escritorio**: abre el instalador o ejecutable (soporta `--channel CCTV1`, `--pid <pid>`, `--list-channels`). Mueve el ratón para mostrar el panel izquierdo, controles de ventana y menú de calidad; `Esc` oculta y `Ctrl+Q` / `Cmd+Q` cierra.
+- **Escritorio**: abre el instalador o ejecutable (soporta `--channel CCTV1`, `--pid <pid>`, `--list-channels`). Mueve el ratón para mostrar el panel izquierdo, controles de ventana y menú de calidad; <kbd>Esc</kbd> oculta y <kbd>Ctrl</kbd>+<kbd>Q</kbd> / <kbd>Cmd</kbd>+<kbd>Q</kbd> cierra.
 - **iOS**: sigue [ios/SIDELOAD_WINDOWS.md](ios/SIDELOAD_WINDOWS.md) o firma e instala desde Xcode.
 
 <details>
@@ -386,6 +403,30 @@ Antes de abrir un issue, lee la [Guía de comentarios](docs/FEEDBACK.md) y elimi
 
 - 🐞 [Bug / problema de reproducción](https://github.com/shuying-code/ysp-live/issues/new?template=bug_report.yml) · 💡 [Sugerencia](https://github.com/shuying-code/ysp-live/issues/new?template=feature_request.yml) · ❓ [Pregunta](https://github.com/shuying-code/ysp-live/issues/new?template=question.yml) · 🔐 [Reportar vulnerabilidad](https://github.com/shuying-code/ysp-live/security/advisories/new)
 - 📜 [Changelog](CHANGELOG.md) · 🤝 [Contribuir](CONTRIBUTING.md) · 🔐 [Política de seguridad](SECURITY.md) · ⚖️ [Código de conducta](CODE_OF_CONDUCT.md) · 📄 [MIT License](LICENSE)
+
+---
+
+<a id="contributors-trends"></a>
+
+## 👥 Colaboradores y tendencias
+
+<a href="https://github.com/shuying-code/ysp-live/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=shuying-code/ysp-live" alt="Contributors" />
+</a>
+
+<br /><br />
+
+<details>
+  <summary><kbd>📈 Star History</kbd></summary>
+  <br />
+  <a href="https://star-history.com/#shuying-code/ysp-live&Date">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date&theme=dark" />
+      <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date" />
+      <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=shuying-code/ysp-live&type=Date" width="100%" />
+    </picture>
+  </a>
+</details>
 
 <div align="center">
   <br />
