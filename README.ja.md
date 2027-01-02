@@ -54,6 +54,30 @@ Cargo の並列実行とインクリメンタルキャッシュの単位は **Cr
 
 旧 3-Crate 構成では Rust コードの約 81% が `ysp-desktop` に集中し（62 KB の `webview_bridge.rs` が `mpv` IPC・Win32 オーバーレイ UI・`wry`/`tao` WebView2 を密結合）、`default-members` 未設定のためデスクトップビルドでも Android 用 `ysp-android-jni` `cdylib` を無駄にコンパイルしていました。現行の 5-Crate 構成（`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`）：
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: クロスプラットフォームコア（UI/WebView/JNI ゼロ・約 1s で .rmeta）"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: デスクトップ二軌直交並列レイヤー"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC（wry/tao ゼロ）"]
+        UI["ysp-desktop-ui<br/>ドロワー / 番組表 / コントロール / クリックスルー（mpv ゼロ）"]
+    end
+
+    subgraph L2["L2: ターゲット別成果物（default-members で Android JNI をスキップ）"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | レイヤー / Crate | 分離された重い依存 / 疎結合境界 | 直接的な効果 |
 |---|---|---|
 | `crates/ysp-core` | チャンネル種データ、EPG 解析、ブリッジ規約・URL 検証、および切替状態機械 `transition.rs` を集約（UI / WebView / JNI 依存ゼロ） | 約 1 秒で `.rmeta` を出力し、デスクトップと Android の両方を駆動 |

@@ -58,6 +58,30 @@ L'unité de concurrence et de cache incrémental de Cargo est le **Crate** (et n
 
 Dans l'ancien découpage en 3 Crates, ~81 % du code Rust résidait dans `ysp-desktop` (un `webview_bridge.rs` de 62 Ko couplant IPC `mpv`, UI flottante Win32 et WebView2 `wry`/`tao`), et l'absence de `default-members` forçait les builds bureau à compiler inutilement le `cdylib` Android `ysp-android-jni`. Le nouveau découpage en 5 Crates (`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`) :
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: Cœur multiplateforme (zéro UI/WebView/JNI, ~1s .rmeta)"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: Couche parallèle orthogonale double piste (bureau)"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC (zéro wry/tao)"]
+        UI["ysp-desktop-ui<br/>tiroir / guide / contrôles / click-through (zéro mpv)"]
+    end
+
+    subgraph L2["L2: Artefacts par cible (default-members ignore Android JNI)"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | Couche / Crate | Dépendances lourdes isolées ou frontière de découplage | Gain direct |
 |---|---|---|
 | `crates/ysp-core` | Liste de chaînes, parsing EPG, protocole pont, validation d'URL et machine à états `transition.rs` ; zéro UI / WebView / JNI | Émet `.rmeta` en ~1 s et alimente bureau et Android |

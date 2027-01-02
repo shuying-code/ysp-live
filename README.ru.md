@@ -51,6 +51,30 @@
 
 В прежней 3-Crate схеме ~81% Rust-кода находилось внутри `ysp-desktop` (`webview_bridge.rs` на 62 КБ связывал `mpv` IPC, Win32-оверлей UI и `wry`/`tao` WebView2), а отсутствие `default-members` заставляло десктопные сборки впустую компилировать Android `cdylib` `ysp-android-jni`. Текущее разделение на 5 Crate (`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`):
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: Кроссплатформенное ядро (ноль UI/WebView/JNI, ~1 с .rmeta)"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: Двухпоточный ортогональный параллельный слой десктопа"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC (ноль wry/tao)"]
+        UI["ysp-desktop-ui<br/>панель / программа / контролы / click-through (ноль mpv)"]
+    end
+
+    subgraph L2["L2: Целевые артефакты (default-members пропускает Android JNI)"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | Слой / Crate | Изолированные тяжёлые зависимости / граница развязки | Прямой эффект |
 |---|---|---|
 | `crates/ysp-core` | Общий список каналов, парсинг EPG, протокол моста, валидация URL и машина состояний переключения `transition.rs`; ноль UI / WebView / JNI | Генерирует `.rmeta` за ~1 с и обслуживает десктоп и Android |

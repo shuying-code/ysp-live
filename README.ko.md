@@ -51,6 +51,30 @@ Cargo의 병렬 실행 및 증분 캐시 단위는 개별 `.rs` 파일이 아닌
 
 기존 3-Crate 구조에서는 Rust 코드의 약 81%가 `ysp-desktop`에 몰려 있었고(62 KB `webview_bridge.rs`가 `mpv` IPC, Win32 오버레이 UI, `wry`/`tao` WebView2를 강결합), `default-members` 부재로 데스크톱 빌드 시 Android용 `ysp-android-jni` `cdylib`까지 불필요하게 컴파일되었습니다. 현재 5-Crate 분할(`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`):
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: 크로스 플랫폼 코어 (UI/WebView/JNI 제로, ~1s .rmeta)"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: 데스크톱 이중 트랙 직교 병렬 계층"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC (wry/tao 제로)"]
+        UI["ysp-desktop-ui<br/>드로어 / 편성표 / 컨트롤 / 클릭스루 (mpv 제로)"]
+    end
+
+    subgraph L2["L2: 타깃별 산출물 (default-members로 Android JNI 생략)"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | 계층 / Crate | 분리된 무거운 의존성 / 디커플링 경계 | 직접적 이점 |
 |---|---|---|
 | `crates/ysp-core` | 채널 시드, EPG 파싱, 브리지 프로토콜/URL 검증, 채널 전환 상태 머신 `transition.rs` (UI / WebView / JNI 의존성 제로) | 약 1초 만에 `.rmeta`를 출력하며 데스크톱·Android 공용 구동 |

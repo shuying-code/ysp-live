@@ -58,6 +58,30 @@ A unidade de concorrência e cache incremental do Cargo é o **Crate** (não arq
 
 No layout legado de 3 Crates, ~81% do código Rust ficava em `ysp-desktop` (um `webview_bridge.rs` de 62 KB acoplando IPC do `mpv`, UI de overlay Win32 e WebView2 `wry`/`tao`), e a ausência de `default-members` fazia builds desktop compilarem à toa o `cdylib` Android `ysp-android-jni`. A divisão atual em 5 Crates (`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`):
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: Núcleo multiplataforma (zero UI/WebView/JNI, ~1s .rmeta)"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: Camada paralela ortogonal de trilha dupla (desktop)"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC (zero wry/tao)"]
+        UI["ysp-desktop-ui<br/>gaveta / guia / controles / click-through (zero mpv)"]
+    end
+
+    subgraph L2["L2: Artefatos por destino (default-members pula Android JNI)"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | Camada / Crate | Dependências pesadas isoladas ou fronteira de desacoplamento | Benefício direto |
 |---|---|---|
 | `crates/ysp-core` | Seed de canais, parse de EPG, protocolo ponte, validação de URL e máquina de estados `transition.rs`; zero UI / WebView / JNI | Emite `.rmeta` em ~1 s e atende desktop e Android |

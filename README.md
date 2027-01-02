@@ -131,6 +131,30 @@ Cargo 的并发调度与增量缓存单位是 **Crate**（而非单个 `.rs` 文
 
 `ysp-live` 旧版 3-Crate 布局中约 81% 的 Rust 代码堆积在 `ysp-desktop` 内（仅 62 KB 的 `webview_bridge.rs` 就同时耦合了 `mpv` IPC、Win32 浮层 UI 与 `wry`/`tao` WebView2），且缺少 `default-members` 导致桌面构建会无谓编译 Android 的 `ysp-android-jni` `cdylib`。当前 5-Crate 划分（`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`）如下：
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: 跨平台核心（零 UI/WebView/JNI，约 1s 生成 .rmeta）"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: 桌面端双轨正交并行层"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC（零 wry/tao）"]
+        UI["ysp-desktop-ui<br/>抽屉 / 节目单 / 控件 / 点击穿透（零 mpv）"]
+    end
+
+    subgraph L2["L2: 分目标产物（default-members 跳过 Android JNI）"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | 层级 / Crate | 隔离的重依赖或解耦边界 | 直接收益 |
 |---|---|---|
 | `crates/ysp-core` | 共享频道种子、EPG 解析、桥协议与 URL 校验，并下沉切台状态机 `transition.rs`；零 UI / WebView / JNI 依赖 | 约 1 秒内输出 `.rmeta`，同时支撑桌面端与 Android |

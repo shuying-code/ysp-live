@@ -91,6 +91,30 @@ Cargo's concurrency and incremental-cache unit is the **Crate** (not individual 
 
 In the legacy 3-crate layout, ~81% of the Rust code sat inside `ysp-desktop` (including a 62 KB `webview_bridge.rs` coupling `mpv` IPC, Win32 overlay UI, and `wry`/`tao` WebView2), and the missing `default-members` caused desktop builds to wastefully compile Android's `ysp-android-jni` `cdylib`. The current 5-crate split (`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`) resolves this cleanly:
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: Cross-platform core (zero UI/WebView/JNI, ~1s .rmeta)"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: Desktop dual-track orthogonal parallel layer"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC (zero wry/tao)"]
+        UI["ysp-desktop-ui<br/>drawer / guide / controls / click-through (zero mpv)"]
+    end
+
+    subgraph L2["L2: Per-target artifacts (default-members skips Android JNI)"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | Layer / Crate | Isolated heavy deps or decoupling boundary | Direct benefit |
 |---|---|---|
 | `crates/ysp-core` | Shared channel seed, EPG parsing, bridge protocol & URL validation, plus sunken channel-switch state machine `transition.rs`; zero UI / WebView / JNI deps | Emits `.rmeta` in ~1s and powers both desktop and Android |

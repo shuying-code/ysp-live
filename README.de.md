@@ -58,6 +58,30 @@ Die Parallelitäts- und Inkremental-Cache-Einheit von Cargo ist das **Crate** (n
 
 Im früheren 3-Crate-Layout lagen ~81 % des Rust-Codes in `ysp-desktop` (ein 62 KB großes `webview_bridge.rs` koppelte `mpv`-IPC, Win32-Overlay-UI und `wry`/`tao`-WebView2), und fehlendes `default-members` ließ Desktop-Builds unnötig die Android-`cdylib` `ysp-android-jni` kompilieren. Die aktuelle 5-Crate-Aufteilung (`default-members = ["crates/ysp-core", "crates/ysp-desktop"]`):
 
+```mermaid
+flowchart BT
+    subgraph L0["L0: Plattformübergreifender Kern (null UI/WebView/JNI, ~1s .rmeta)"]
+        CORE["ysp-core<br/>channels.json / EPG / bridge / transition.rs"]
+    end
+
+    subgraph L1["L1: Orthogonale parallele Desktop-Doppelspur"]
+        MPV["ysp-desktop-mpv<br/>mpv / JobObject / pipe IPC (null wry/tao)"]
+        UI["ysp-desktop-ui<br/>Drawer / Guide / Steuerung / Click-Through (null mpv)"]
+    end
+
+    subgraph L2["L2: Zielartefakte (default-members überspringt Android JNI)"]
+        DESKTOP["ysp-desktop<br/>bin: ysp-desktop · wry/tao WebView2"]
+        JNI["ysp-android-jni<br/>cdylib: libysp_core_android.so"]
+    end
+
+    CORE --> MPV
+    CORE --> UI
+    CORE --> DESKTOP
+    CORE --> JNI
+    MPV --> DESKTOP
+    UI --> DESKTOP
+```
+
 | Schicht / Crate | Isolierte schwere Abhängigkeiten / Entkopplungsgrenze | Direkter Vorteil |
 |---|---|---|
 | `crates/ysp-core` | Kanal-Seed, EPG-Parsing, Bridge-Protokoll, URL-Prüfung und Zustandsmaschine `transition.rs`; null UI / WebView / JNI | Erzeugt `.rmeta` in ~1 s und versorgt Desktop & Android |
